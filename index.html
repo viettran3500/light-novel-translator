@@ -6,6 +6,9 @@
   <title>Đọc Truyện Dịch | Light Novel & Web Novel Translator</title>
   <meta name="description" content="Đọc và dịch tiểu thuyết Nhật Bản & Trung Quốc sang tiếng Việt bằng Gemini AI" />
   <meta name="theme-color" content="#0d1117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
@@ -46,15 +49,31 @@
         </button>
       </div>
 
-      <!-- API Key -->
+      <!-- API Key (Multi-key rotation + Backup) -->
       <div class="sidebar-section">
-        <h3 class="section-title">🔑 Gemini API Key</h3>
+        <h3 class="section-title">🔑 Gemini API Keys (<span id="apiKeyCount">0</span>)</h3>
+        <textarea
+          id="apiKeyInput"
+          class="url-textarea"
+          placeholder="Dán 1 hoặc nhiều API Key (mỗi dòng 1 key)..."
+          rows="2"
+          spellcheck="false"
+        ></textarea>
         <div class="input-row">
-          <input type="password" id="apiKeyInput" class="input-field" placeholder="Nhập API Key..." />
-          <button class="btn btn-save" id="saveApiKey">Lưu</button>
+          <button class="btn btn-save btn-full" id="saveApiKey">➕ Thêm API Key</button>
+        </div>
+        <div id="apiKeysList" class="keys-list"></div>
+        <select id="keyRotationSelect" class="select-field" style="margin-top: 8px;">
+          <option value="round_robin" selected>🔄 Xoay tua từng chương + đổi khi hết quota</option>
+          <option value="failover">🛡️ Giữ key chính, chỉ đổi khi hết quota (429)</option>
+        </select>
+        <div class="backup-row">
+          <button class="btn-mini" id="exportBackupBtn" type="button">💾 Xuất Backup</button>
+          <button class="btn-mini" id="importBackupBtn" type="button">📂 Nhập Backup</button>
+          <input type="file" id="importBackupFile" accept=".json,application/json" style="display:none" />
         </div>
         <p class="hint-text">
-          Lấy tại <a href="https://aistudio.google.com/app/apikey" target="_blank" class="link">aistudio.google.com</a>
+          Lấy key tại <a href="https://aistudio.google.com/app/apikey" target="_blank" class="link">aistudio.google.com</a> • Xuất backup để tránh mất key khi trình duyệt tự xóa cache lâu ngày.
         </p>
       </div>
 

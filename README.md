@@ -11,6 +11,7 @@ Công cụ đọc và dịch **Light Novel Nhật Bản & Web Novel Trung Quốc
 - 🌐 **Tải nội dung** từ bất kỳ URL nào (Syosetu, Kakuyomu, 69shuba, Qidian, JJWXC, Biquge...) và tự động giải mã UTF-8 / GBK / GB18030
 - 🈯 **2 Prompt chuyên biệt** cho truyện Nhật (`SYSTEM_PROMPT_JP`) và truyện Trung (`SYSTEM_PROMPT_ZH`: chuẩn Hán-Việt, thoát văn phong convert) với chế độ tự động nhận diện ngôn ngữ
 - 👥 **Hồ sơ nhân vật & Xưng hô (Auto-Glossary + Ngữ cảnh liên chương)** — tự động ghi nhớ tên riêng, giới tính, cặp xưng hô và đoạn cuối chương trước cho từng bộ truyện để tránh sai giới tính (`他/她`, ẩn chủ ngữ tiếng Nhật) hoặc nhảy ngôi kể, hỗ trợ chỉnh sửa/khóa nhân vật và dịch lại ngay
+- 🔑 **Hỗ trợ nhiều API Key xoay tua & sao lưu** — dán nhiều key để xoay vòng theo chương hoặc tự đổi key ngay khi gặp lỗi quota (`429`), lưu song song `localStorage` + `IndexedDB`, kèm nút Xuất/Nhập file backup `.json` và hỗ trợ PWA (`manifest.json`)
 - 📋 **Nhập thủ công thông minh** — hỗ trợ dán trực tiếp văn bản hoặc mã nguồn HTML trang truyện
 - 🤖 **Dịch tự động** bằng Gemini AI (2.5 Flash, 2.5 Pro, 3.x...)
 - 📱 **Responsive** — hoạt động trên điện thoại, máy tính bảng, desktop

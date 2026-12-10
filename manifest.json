@@ -1,0 +1,9 @@
+{
+  "name": "TruyenDich - Novel Translator",
+  "short_name": "TruyenDich",
+  "description": "Đọc và dịch tiểu thuyết Nhật Bản & Trung Quốc sang tiếng Việt bằng Gemini AI",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#7c3aed"
+}

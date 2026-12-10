@@ -6,6 +6,9 @@
 // ===== CONSTANTS =====
 const STORAGE = {
   API_KEY: 'tn_api_key',
+  API_KEYS: 'tn_api_keys',
+  KEY_INDEX: 'tn_key_index',
+  KEY_ROTATION: 'tn_key_rotation',
   MODEL: 'tn_model',
   LANG: 'tn_lang',
   STYLE: 'tn_style',
@@ -24,6 +27,7 @@ const STORAGE = {
 const DEFAULT_MODEL = 'gemini-2.5-flash';
 const DEFAULT_LANG = 'auto';
 const DEFAULT_STYLE = 'auto';
+const DEFAULT_KEY_ROTATION = 'round_robin';
 const DEFAULT_URL = 'https://ncode.syosetu.com/';
 const FONT_MIN = 13, FONT_MAX = 28;
 
@@ -195,6 +199,10 @@ const PROXIES = [
 // ===== STATE =====
 let state = {
   apiKey: '',
+  apiKeys: [],
+  keyIndex: 0,
+  keyRotation: DEFAULT_KEY_ROTATION, // 'round_robin' | 'failover'
+  keyStatus: {},        // runtime status per key: 'ok' | 'limited' | 'error'
   model: DEFAULT_MODEL,
   lang: DEFAULT_LANG,   // 'auto' | 'jp' | 'zh'
   style: DEFAULT_STYLE, // 'auto' | 'xianxia' | 'modern_zh' | 'ln_casual' | 'ln_isekai'
@@ -233,6 +241,12 @@ const dom = {
   urlInput: $('urlInput'),
   goBtn: $('goBtn'),
   apiKeyInput: $('apiKeyInput'),
+  apiKeyCount: $('apiKeyCount'),
+  apiKeysList: $('apiKeysList'),
+  keyRotationSelect: $('keyRotationSelect'),
+  exportBackupBtn: $('exportBackupBtn'),
+  importBackupBtn: $('importBackupBtn'),
+  importBackupFile: $('importBackupFile'),
   saveApiKey: $('saveApiKey'),
   modelSelect: $('modelSelect'),
   langSelect: $('langSelect'),
@@ -312,11 +326,119 @@ const dom = {
   btnLibraryHome: $('btnLibraryHome'),
 };
 
-// ===== STORAGE =====
+// ===== STORAGE & PERSISTENT IDB MIRROR =====
+const CRITICAL_PERSIST_KEYS = [
+  STORAGE.API_KEYS,
+  STORAGE.API_KEY,
+  STORAGE.KEY_INDEX,
+  STORAGE.KEY_ROTATION,
+  STORAGE.NOVEL_MEMORIES,
+  STORAGE.ACTIVE_NOVEL_ID,
+  STORAGE.BOOKMARKS,
+  STORAGE.MODEL,
+  STORAGE.LANG,
+  STORAGE.STYLE,
+];
+const CRITICAL_PERSIST_SET = new Set(CRITICAL_PERSIST_KEYS);
+const IDB_NAME = 'TruyenDichPersistDB';
+const IDB_STORE = 'kv';
+let idbPromise = null;
+
+function openPersistDb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  if (idbPromise) return idbPromise;
+  idbPromise = new Promise(resolve => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return idbPromise;
+}
+
+async function idbGet(key) {
+  const db = await openPersistDb();
+  if (!db) return null;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbSet(key, val) {
+  const db = await openPersistDb();
+  if (!db) return;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(val, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
 const store = {
   get: (k, fb = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? fb; } catch { return fb; } },
-  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } },
+  set: (k, v) => {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch { }
+    if (CRITICAL_PERSIST_SET.has(k)) idbSet(k, v);
+  },
 };
+
+async function syncPersistentStorage() {
+  try {
+    if (navigator.storage?.persist) {
+      await navigator.storage.persist().catch(() => false);
+    }
+  } catch { }
+
+  let restoredCritical = false;
+  for (const key of CRITICAL_PERSIST_KEYS) {
+    let raw = null;
+    try { raw = localStorage.getItem(key); } catch { }
+    if (raw !== null) {
+      const parsed = store.get(key, null);
+      if (parsed !== null) await idbSet(key, parsed);
+    } else {
+      const idbVal = await idbGet(key);
+      if (idbVal !== null && idbVal !== undefined) {
+        try { localStorage.setItem(key, JSON.stringify(idbVal)); } catch { }
+        if (key === STORAGE.API_KEYS || key === STORAGE.API_KEY || key === STORAGE.NOVEL_MEMORIES) {
+          restoredCritical = true;
+        }
+      }
+    }
+  }
+
+  if (restoredCritical) {
+    loadApiKeysFromStore();
+    const savedMemories = store.get(STORAGE.NOVEL_MEMORIES, {});
+    if (savedMemories && typeof savedMemories === 'object' && !Array.isArray(savedMemories)) {
+      state.novelMemories = savedMemories;
+    }
+    state.bookmarks = store.get(STORAGE.BOOKMARKS, []);
+    renderApiKeys();
+    renderBookmarks();
+    updateGlossaryBadge();
+    toast('Đã tự động khôi phục API Key & dữ liệu từ bộ nhớ bền vững', 'info', 4000);
+  }
+}
 
 // ===== TOAST =====
 function toast(msg, type = 'info', ms = 3000) {
@@ -1204,10 +1326,226 @@ function buildTranslateUserPrompt(text, mem, styleKey, autoGlossary, chapterKey)
   return sections.join('\n\n');
 }
 
+// ===== API KEYS & BACKUP HELPERS =====
+function parseApiKeysInput(raw) {
+  return [...new Set(
+    String(raw || '')
+      .split(/[\n,;\s]+/)
+      .map(s => s.trim())
+      .filter(Boolean)
+  )];
+}
+
+function maskApiKey(key) {
+  if (!key) return '';
+  if (key.length <= 12) return key.slice(0, 4) + '••••' + key.slice(-2);
+  return key.slice(0, 8) + '••••' + key.slice(-4);
+}
+
+function loadApiKeysFromStore() {
+  const savedKeys = store.get(STORAGE.API_KEYS, null);
+  if (Array.isArray(savedKeys) && savedKeys.length > 0) {
+    state.apiKeys = [...new Set(savedKeys.map(k => String(k).trim()).filter(Boolean))];
+  } else {
+    const legacy = String(store.get(STORAGE.API_KEY, '') || '').trim();
+    state.apiKeys = legacy ? [legacy] : [];
+    if (legacy) store.set(STORAGE.API_KEYS, state.apiKeys);
+  }
+  const savedIdx = store.get(STORAGE.KEY_INDEX, 0);
+  state.keyIndex = (typeof savedIdx === 'number' && savedIdx >= 0 && state.apiKeys.length > 0)
+    ? savedIdx % state.apiKeys.length
+    : 0;
+  state.apiKey = state.apiKeys[state.keyIndex] || state.apiKeys[0] || '';
+}
+
+function saveApiKeysToStore() {
+  if (state.apiKeys.length === 0) {
+    state.keyIndex = 0;
+    state.apiKey = '';
+  } else {
+    state.keyIndex = ((state.keyIndex % state.apiKeys.length) + state.apiKeys.length) % state.apiKeys.length;
+    state.apiKey = state.apiKeys[state.keyIndex];
+  }
+  store.set(STORAGE.API_KEYS, state.apiKeys);
+  store.set(STORAGE.API_KEY, state.apiKeys[0] || '');
+  store.set(STORAGE.KEY_INDEX, state.keyIndex);
+  renderApiKeys();
+}
+
+function renderApiKeys() {
+  if (dom.apiKeyCount) dom.apiKeyCount.textContent = String(state.apiKeys.length);
+  if (!dom.apiKeysList) return;
+
+  if (state.apiKeys.length === 0) {
+    dom.apiKeysList.innerHTML = '<p class="empty-hint">Chưa có API Key nào</p>';
+    return;
+  }
+
+  const activeIdx = state.keyIndex % state.apiKeys.length;
+  dom.apiKeysList.innerHTML = '';
+
+  state.apiKeys.forEach((key, idx) => {
+    const item = document.createElement('div');
+    item.className = `key-item${idx === activeIdx ? ' active' : ''}`;
+    item.title = 'Nhấn để chọn key này làm key kế tiếp';
+
+    const mask = document.createElement('span');
+    mask.className = 'key-mask';
+    mask.textContent = `#${idx + 1} ${maskApiKey(key)}`;
+
+    const status = document.createElement('span');
+    const st = state.keyStatus[key];
+    if (st === 'limited') {
+      status.className = 'key-status limited';
+      status.textContent = '429 Quota';
+    } else if (st === 'error') {
+      status.className = 'key-status error';
+      status.textContent = 'Lỗi key';
+    } else if (idx === activeIdx) {
+      status.className = 'key-status active';
+      status.textContent = 'Kế tiếp';
+    } else {
+      status.className = 'key-status';
+      status.textContent = 'Sẵn sàng';
+    }
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'bm-del';
+    del.textContent = '✕';
+    del.title = 'Xóa key này';
+    del.addEventListener('click', e => {
+      e.stopPropagation();
+      state.apiKeys.splice(idx, 1);
+      delete state.keyStatus[key];
+      if (state.keyIndex >= state.apiKeys.length) state.keyIndex = 0;
+      saveApiKeysToStore();
+      toast('Đã xóa API Key', 'info');
+    });
+
+    item.addEventListener('click', () => {
+      state.keyIndex = idx;
+      saveApiKeysToStore();
+      toast(`Sẽ dùng Key #${idx + 1} ở lượt dịch tiếp theo`, 'info');
+    });
+
+    item.append(mask, status, del);
+    dom.apiKeysList.appendChild(item);
+  });
+}
+
+function isRotatableKeyError(status, errMsg = '') {
+  if (status === 429 || status === 403 || status === 500 || status === 503) return true;
+  if (status === 400 && /(api[\s_-]?key|key_invalid|expired|quota|permission)/i.test(errMsg)) return true;
+  return /quota|rate[\s_-]?limit|resource[\s_-]?exhausted|api[\s_-]?key/i.test(errMsg);
+}
+
+function exportBackupJson() {
+  const payload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data: {
+      apiKeys: state.apiKeys,
+      keyIndex: state.keyIndex,
+      keyRotation: state.keyRotation,
+      model: state.model,
+      lang: state.lang,
+      style: state.style,
+      autoGlossary: state.autoGlossary,
+      novelMemories: state.novelMemories,
+      activeNovelId: state.manualNovelId || state.activeNovelId,
+      bookmarks: state.bookmarks,
+      defaultProxy: state.proxyIdx,
+      fontSize: state.fontSize,
+      darkMode: state.darkMode,
+    },
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `truyendich-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  toast('Đã xuất file backup (.json)', 'success');
+}
+
+async function importBackupJson(file) {
+  if (!file) return;
+  try {
+    const raw = await file.text();
+    const parsed = JSON.parse(raw);
+    const data = parsed?.data || parsed;
+    if (!data || typeof data !== 'object') throw new Error('File backup không hợp lệ');
+
+    let restoredItems = [];
+
+    if (Array.isArray(data.apiKeys)) {
+      const cleanedKeys = parseApiKeysInput(data.apiKeys.join('\n'));
+      state.apiKeys = [...new Set([...state.apiKeys, ...cleanedKeys])];
+      if (typeof data.keyIndex === 'number') state.keyIndex = data.keyIndex;
+      saveApiKeysToStore();
+      restoredItems.push(`${cleanedKeys.length} API Key`);
+    } else if (typeof data.apiKey === 'string' && data.apiKey.trim()) {
+      const k = data.apiKey.trim();
+      if (!state.apiKeys.includes(k)) state.apiKeys.push(k);
+      saveApiKeysToStore();
+      restoredItems.push('1 API Key');
+    }
+
+    if (data.keyRotation === 'round_robin' || data.keyRotation === 'failover') {
+      state.keyRotation = data.keyRotation;
+      store.set(STORAGE.KEY_ROTATION, state.keyRotation);
+      if (dom.keyRotationSelect) dom.keyRotationSelect.value = state.keyRotation;
+    }
+    if (typeof data.model === 'string' && data.model) {
+      state.model = data.model;
+      store.set(STORAGE.MODEL, state.model);
+      if (dom.modelSelect) dom.modelSelect.value = state.model;
+    }
+    if (['auto', 'jp', 'zh'].includes(data.lang)) {
+      state.lang = data.lang;
+      store.set(STORAGE.LANG, state.lang);
+      if (dom.langSelect) dom.langSelect.value = state.lang;
+      updateLangHint();
+    }
+    if (data.style && data.style in STYLE_PRESETS) {
+      state.style = data.style;
+      store.set(STORAGE.STYLE, state.style);
+      if (dom.styleSelect) dom.styleSelect.value = state.style;
+    }
+    if (typeof data.autoGlossary === 'boolean') {
+      state.autoGlossary = data.autoGlossary;
+      store.set(STORAGE.AUTO_GLOSSARY, state.autoGlossary);
+      if (dom.autoGlossary) dom.autoGlossary.checked = state.autoGlossary;
+    }
+    if (data.novelMemories && typeof data.novelMemories === 'object' && !Array.isArray(data.novelMemories)) {
+      state.novelMemories = { ...state.novelMemories, ...data.novelMemories };
+      saveNovelMemories();
+      updateGlossaryBadge();
+      restoredItems.push(`${Object.keys(data.novelMemories).length} hồ sơ truyện`);
+    }
+    if (Array.isArray(data.bookmarks)) {
+      const existingUrls = new Set(state.bookmarks.map(b => b.url));
+      const newBms = data.bookmarks.filter(b => b?.url && !existingUrls.has(b.url));
+      state.bookmarks = [...state.bookmarks, ...newBms].slice(0, 30);
+      store.set(STORAGE.BOOKMARKS, state.bookmarks);
+      renderBookmarks();
+      if (newBms.length) restoredItems.push(`${newBms.length} bookmark`);
+    }
+
+    toast(`Đã khôi phục: ${restoredItems.join(', ') || 'cấu hình'} ✅`, 'success', 4500);
+  } catch (e) {
+    toast(`Lỗi đọc backup: ${e.message}`, 'error', 5000);
+  }
+}
+
 // ===== TRANSLATE =====
 async function doTranslate(text) {
-  if (!state.apiKey) {
-    toast('Vui lòng nhập Gemini API Key trong menu!', 'error', 5000);
+  if (!state.apiKeys.length) {
+    toast('Vui lòng thêm ít nhất 1 Gemini API Key trong menu!', 'error', 5000);
     openSidebar();
     return;
   }
@@ -1235,74 +1573,112 @@ async function doTranslate(text) {
   );
 
   state.abortCtrl = new AbortController();
-  setLoading(true, `Gemini đang dịch (${langLabel})...`);
+  const totalKeys = state.apiKeys.length;
+  const startIdx = ((state.keyIndex % totalKeys) + totalKeys) % totalKeys;
+  let lastError = null;
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${state.model}:generateContent?key=${state.apiKey}`;
-    const body = {
-      system_instruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-      safetySettings: [
-        { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-        { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-        { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-        { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
-      ],
-      generationConfig: { temperature: 0.3, maxOutputTokens: 32768 },
-    };
+    for (let attempt = 0; attempt < totalKeys; attempt++) {
+      if (state.abortCtrl.signal.aborted) return;
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: state.abortCtrl.signal,
-    });
+      const idx = (startIdx + attempt) % totalKeys;
+      const apiKey = state.apiKeys[idx];
+      const keySuffix = totalKeys > 1 ? ` • Key #${idx + 1}/${totalKeys}` : '';
+      setLoading(true, `Gemini đang dịch (${langLabel}${keySuffix})...`);
 
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err?.error?.message || `HTTP ${res.status}`);
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${state.model}:generateContent?key=${apiKey}`;
+      const body = {
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        safetySettings: [
+          { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+          { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+          { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+          { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+        ],
+        generationConfig: { temperature: 0.3, maxOutputTokens: 32768 },
+      };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: state.abortCtrl.signal,
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const errMsg = err?.error?.message || `HTTP ${res.status}`;
+        if (res.status === 429 || /quota|rate|exhausted/i.test(errMsg)) {
+          state.keyStatus[apiKey] = 'limited';
+        } else if (res.status === 403 || /api[\s_-]?key|invalid|expired|permission/i.test(errMsg)) {
+          state.keyStatus[apiKey] = 'error';
+        }
+        renderApiKeys();
+        lastError = new Error(errMsg);
+
+        if (attempt < totalKeys - 1 && isRotatableKeyError(res.status, errMsg)) {
+          const nextIdx = (idx + 1) % totalKeys;
+          toast(`Key #${idx + 1} lỗi/hết quota (${res.status}), chuyển sang Key #${nextIdx + 1}...`, 'warning', 2500);
+          await new Promise(r => setTimeout(r, 250));
+          continue;
+        }
+        throw lastError;
+      }
+
+      const data = await res.json();
+      const candidate = data?.candidates?.[0];
+      const rawOutput = candidate?.content?.parts?.map(p => p.text).join('') || '';
+
+      if (!rawOutput) {
+        const reason = candidate?.finishReason;
+        throw new Error(reason === 'SAFETY'
+          ? 'Gemini chặn nội dung do vi phạm chính sách an toàn. Hãy thử model khác hoặc URL khác.'
+          : 'Không nhận được bản dịch từ AI. Vui lòng thử lại.');
+      }
+
+      if (candidate?.finishReason === 'MAX_TOKENS') {
+        toast('Cảnh báo: Bản dịch có thể bị cắt ngắn do vượt giới hạn token', 'warning', 5000);
+      }
+
+      // Advance key rotation index on success
+      state.keyStatus[apiKey] = 'ok';
+      state.keyIndex = (state.keyRotation === 'round_robin' && totalKeys > 1)
+        ? (idx + 1) % totalKeys
+        : idx;
+      state.apiKey = state.apiKeys[state.keyIndex] || apiKey;
+      store.set(STORAGE.KEY_INDEX, state.keyIndex);
+      renderApiKeys();
+
+      const { translation, updates } = extractTranslationAndGlossary(rawOutput);
+      const displayText = translation || rawOutput;
+
+      // Update character memory & sliding context
+      if (state.autoGlossary && updates.length > 0) {
+        mergeGlossaryUpdates(mem, updates);
+      }
+      if (chapterKey && chapterKey !== mem.lastTranslatedChapterKey) {
+        mem.prevContext = mem.latestContext || '';
+        mem.prevChapterKey = mem.lastTranslatedChapterKey || '';
+      }
+      const cleanForContext = displayText
+        .replace(/^```[a-z]*\n?/i, '')
+        .replace(/\n?```$/i, '')
+        .trim();
+      mem.latestContext = extractTailContext(cleanForContext);
+      mem.lastTranslatedChapterKey = chapterKey;
+      mem.lastChapterLabel = state.chapterLabel || '';
+      mem.updatedAt = Date.now();
+      saveNovelMemories();
+      updateGlossaryBadge();
+
+      state.translatedText = displayText;
+      showTranslation(displayText, lang);
+      toast(`✅ Dịch xong (${langLabel}${keySuffix})!`, 'success');
+      return;
     }
 
-    const data = await res.json();
-    const candidate = data?.candidates?.[0];
-    const rawOutput = candidate?.content?.parts?.map(p => p.text).join('') || '';
-
-    if (!rawOutput) {
-      const reason = candidate?.finishReason;
-      throw new Error(reason === 'SAFETY'
-        ? 'Gemini chặn nội dung do vi phạm chính sách an toàn. Hãy thử model khác hoặc URL khác.'
-        : 'Không nhận được bản dịch từ AI. Vui lòng thử lại.');
-    }
-
-    if (candidate?.finishReason === 'MAX_TOKENS') {
-      toast('Cảnh báo: Bản dịch có thể bị cắt ngắn do vượt giới hạn token', 'warning', 5000);
-    }
-
-    const { translation, updates } = extractTranslationAndGlossary(rawOutput);
-    const displayText = translation || rawOutput;
-
-    // Update character memory & sliding context
-    if (state.autoGlossary && updates.length > 0) {
-      mergeGlossaryUpdates(mem, updates);
-    }
-    if (chapterKey && chapterKey !== mem.lastTranslatedChapterKey) {
-      mem.prevContext = mem.latestContext || '';
-      mem.prevChapterKey = mem.lastTranslatedChapterKey || '';
-    }
-    const cleanForContext = displayText
-      .replace(/^```[a-z]*\n?/i, '')
-      .replace(/\n?```$/i, '')
-      .trim();
-    mem.latestContext = extractTailContext(cleanForContext);
-    mem.lastTranslatedChapterKey = chapterKey;
-    mem.lastChapterLabel = state.chapterLabel || '';
-    mem.updatedAt = Date.now();
-    saveNovelMemories();
-    updateGlossaryBadge();
-
-    state.translatedText = displayText;
-    showTranslation(displayText, lang);
-    toast(`✅ Dịch xong (${langLabel})!`, 'success');
+    throw lastError || new Error('Tất cả API Key đều không khả dụng.');
 
   } catch (e) {
     setLoading(false);
@@ -1632,7 +2008,9 @@ function readGlossaryFromModal() {
 
 // ===== INIT =====
 function init() {
-  state.apiKey = store.get(STORAGE.API_KEY, '');
+  loadApiKeysFromStore();
+  const savedRotation = store.get(STORAGE.KEY_ROTATION, DEFAULT_KEY_ROTATION);
+  state.keyRotation = ['round_robin', 'failover'].includes(savedRotation) ? savedRotation : DEFAULT_KEY_ROTATION;
   state.model = store.get(STORAGE.MODEL, DEFAULT_MODEL);
   const savedLang = store.get(STORAGE.LANG, DEFAULT_LANG);
   state.lang = ['auto', 'jp', 'zh'].includes(savedLang) ? savedLang : DEFAULT_LANG;
@@ -1652,7 +2030,8 @@ function init() {
   const savedProxy = store.get(STORAGE.DEFAULT_PROXY, 0);
   state.proxyIdx = (typeof savedProxy === 'number' && savedProxy >= 0 && savedProxy < PROXIES.length) ? savedProxy : 0;
 
-  if (state.apiKey) dom.apiKeyInput.value = state.apiKey;
+  renderApiKeys();
+  if (dom.keyRotationSelect) dom.keyRotationSelect.value = state.keyRotation;
   dom.modelSelect.value = state.model;
   if (dom.langSelect) dom.langSelect.value = state.lang;
   if (dom.styleSelect) dom.styleSelect.value = state.style;
@@ -1670,6 +2049,7 @@ function init() {
   updateNavButtons(state.currentUrl);
 
   bindEvents();
+  syncPersistentStorage();
 
   // Load library data asynchronously
   loadLibraryData().then(() => {
@@ -1687,15 +2067,51 @@ function bindEvents() {
   dom.overlay.addEventListener('click', closeSidebar);
   dom.welcomeOpenBtn.addEventListener('click', openSidebar);
 
-  // API Key
+  // API Keys (single or multi-line add, rotation mode, backup export/import)
   dom.saveApiKey.addEventListener('click', () => {
-    const key = dom.apiKeyInput.value.trim();
-    if (!key) { toast('API Key trống', 'error'); return; }
-    state.apiKey = key;
-    store.set(STORAGE.API_KEY, key);
-    toast('Đã lưu API Key ✅', 'success');
+    const incoming = parseApiKeysInput(dom.apiKeyInput.value);
+    if (!incoming.length) { toast('API Key trống', 'error'); return; }
+    let added = 0;
+    for (const k of incoming) {
+      if (!state.apiKeys.includes(k)) {
+        state.apiKeys.push(k);
+        added++;
+      }
+      delete state.keyStatus[k];
+    }
+    dom.apiKeyInput.value = '';
+    saveApiKeysToStore();
+    toast(added > 0 ? `Đã thêm ${added} API Key (Tổng: ${state.apiKeys.length}) ✅` : 'Key đã tồn tại trong danh sách', added > 0 ? 'success' : 'info');
   });
-  dom.apiKeyInput.addEventListener('keydown', e => e.key === 'Enter' && dom.saveApiKey.click());
+  dom.apiKeyInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      dom.saveApiKey.click();
+    }
+  });
+  if (dom.keyRotationSelect) {
+    dom.keyRotationSelect.addEventListener('change', () => {
+      state.keyRotation = dom.keyRotationSelect.value;
+      store.set(STORAGE.KEY_ROTATION, state.keyRotation);
+      toast(
+        state.keyRotation === 'round_robin'
+          ? 'Chế độ: Xoay tua key từng chương + đổi khi lỗi'
+          : 'Chế độ: Giữ key chính, chỉ đổi khi hết quota',
+        'info'
+      );
+    });
+  }
+  if (dom.exportBackupBtn) {
+    dom.exportBackupBtn.addEventListener('click', exportBackupJson);
+  }
+  if (dom.importBackupBtn && dom.importBackupFile) {
+    dom.importBackupBtn.addEventListener('click', () => dom.importBackupFile.click());
+    dom.importBackupFile.addEventListener('change', e => {
+      const file = e.target.files?.[0];
+      if (file) importBackupJson(file);
+      dom.importBackupFile.value = '';
+    });
+  }
 
   // Model
   dom.modelSelect.addEventListener('change', () => {
