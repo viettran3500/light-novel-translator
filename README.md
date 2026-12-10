@@ -1,6 +1,6 @@
-# 📖 Light Novel Translator — Web Version
+# 📖 Novel Translator — Web Version
 
-Công cụ đọc và dịch **Light Novel Nhật Bản sang tiếng Việt** chạy hoàn toàn trên trình duyệt, sử dụng **Gemini AI**.
+Công cụ đọc và dịch **Light Novel Nhật Bản & Web Novel Trung Quốc sang tiếng Việt** chạy hoàn toàn trên trình duyệt, sử dụng **Gemini AI**.
 
 🔗 **Demo trực tiếp:** `https://<your-username>.github.io/<repo-name>/`
 
@@ -8,8 +8,11 @@ Công cụ đọc và dịch **Light Novel Nhật Bản sang tiếng Việt** ch
 
 ## ✨ Tính Năng
 
-- 🌐 **Tải nội dung** từ bất kỳ URL nào (syosetu, kakuyomu, ...)
-- 🤖 **Dịch tự động** bằng Gemini AI (2.0 Flash, 2.5 Flash, 1.5 Pro...)
+- 🌐 **Tải nội dung** từ bất kỳ URL nào (Syosetu, Kakuyomu, 69shuba, Qidian, JJWXC, Biquge...) và tự động giải mã UTF-8 / GBK / GB18030
+- 🈯 **2 Prompt chuyên biệt** cho truyện Nhật (`SYSTEM_PROMPT_JP`) và truyện Trung (`SYSTEM_PROMPT_ZH`: chuẩn Hán-Việt, thoát văn phong convert) với chế độ tự động nhận diện ngôn ngữ
+- 👥 **Hồ sơ nhân vật & Xưng hô (Auto-Glossary + Ngữ cảnh liên chương)** — tự động ghi nhớ tên riêng, giới tính, cặp xưng hô và đoạn cuối chương trước cho từng bộ truyện để tránh sai giới tính (`他/她`, ẩn chủ ngữ tiếng Nhật) hoặc nhảy ngôi kể, hỗ trợ chỉnh sửa/khóa nhân vật và dịch lại ngay
+- 📋 **Nhập thủ công thông minh** — hỗ trợ dán trực tiếp văn bản hoặc mã nguồn HTML trang truyện
+- 🤖 **Dịch tự động** bằng Gemini AI (2.5 Flash, 2.5 Pro, 3.x...)
 - 📱 **Responsive** — hoạt động trên điện thoại, máy tính bảng, desktop
 - 🔖 **Bookmark** trang yêu thích
 - ⚡ **Quick Links** truy cập nhanh các trang phổ biến
