@@ -229,35 +229,70 @@ input:checked + .toggle-slider::before { transform: translateX(18px); }
 .keys-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-top: 8px;
-  max-height: 150px;
+  gap: 8px;
+  max-height: 260px;
   overflow-y: auto;
 }
-.key-item {
+.key-slot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+  transition: border-color .15s, background .15s;
+}
+.key-slot-card.active {
+  border-color: var(--border-accent);
+  background: rgba(124, 58, 237, 0.1);
+}
+.key-slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.key-slot-pick {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
-  border-radius: var(--r-sm);
-  background: var(--bg3);
-  border: 1px solid var(--border);
+  background: none;
+  border: none;
+  color: var(--text2);
   font-size: 11px;
+  font-weight: 600;
   cursor: pointer;
-  transition: border-color .15s, background .15s;
+  padding: 0;
+  font-family: var(--font);
 }
-.key-item:hover { background: var(--hover); }
-.key-item.active {
-  border-color: var(--border-accent);
-  background: rgba(124, 58, 237, 0.12);
-}
-.key-mask {
-  flex: 1;
-  font-family: monospace;
+.key-slot-pick:hover {
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.key-slot-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.key-eye-btn {
+  background: none;
+  border: none;
+  color: var(--text2);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: background .15s, color .15s;
+}
+.key-eye-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.key-slot-input {
+  width: 100%;
+  font-size: 12px;
+  font-family: monospace;
+  padding: 7px 9px;
 }
 .key-status {
   font-size: 10px;

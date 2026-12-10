@@ -27,7 +27,7 @@ const STORAGE = {
 const DEFAULT_MODEL = 'gemini-2.5-flash';
 const DEFAULT_LANG = 'auto';
 const DEFAULT_STYLE = 'auto';
-const DEFAULT_KEY_ROTATION = 'round_robin';
+const DEFAULT_KEY_ROTATION = 'failover';
 const DEFAULT_URL = 'https://ncode.syosetu.com/';
 const FONT_MIN = 13, FONT_MAX = 28;
 
@@ -200,8 +200,9 @@ const PROXIES = [
 let state = {
   apiKey: '',
   apiKeys: [],
+  keySlots: [''],       // UI slots (one input box per key, may include empty slot)
   keyIndex: 0,
-  keyRotation: DEFAULT_KEY_ROTATION, // 'round_robin' | 'failover'
+  keyRotation: DEFAULT_KEY_ROTATION, // 'failover' | 'round_robin'
   keyStatus: {},        // runtime status per key: 'ok' | 'limited' | 'error'
   model: DEFAULT_MODEL,
   lang: DEFAULT_LANG,   // 'auto' | 'jp' | 'zh'
@@ -240,7 +241,7 @@ const dom = {
   sidebarClose: $('sidebarClose'),
   urlInput: $('urlInput'),
   goBtn: $('goBtn'),
-  apiKeyInput: $('apiKeyInput'),
+  addKeySlotBtn: $('addKeySlotBtn'),
   apiKeyCount: $('apiKeyCount'),
   apiKeysList: $('apiKeysList'),
   keyRotationSelect: $('keyRotationSelect'),
@@ -428,6 +429,7 @@ async function syncPersistentStorage() {
 
   if (restoredCritical) {
     loadApiKeysFromStore();
+    state.keySlots = state.apiKeys.length ? [...state.apiKeys] : [''];
     const savedMemories = store.get(STORAGE.NOVEL_MEMORIES, {});
     if (savedMemories && typeof savedMemories === 'object' && !Array.isArray(savedMemories)) {
       state.novelMemories = savedMemories;
@@ -1351,6 +1353,7 @@ function loadApiKeysFromStore() {
     state.apiKeys = legacy ? [legacy] : [];
     if (legacy) store.set(STORAGE.API_KEYS, state.apiKeys);
   }
+  state.keySlots = state.apiKeys.length ? [...state.apiKeys] : [''];
   const savedIdx = store.get(STORAGE.KEY_INDEX, 0);
   state.keyIndex = (typeof savedIdx === 'number' && savedIdx >= 0 && state.apiKeys.length > 0)
     ? savedIdx % state.apiKeys.length
@@ -1358,7 +1361,7 @@ function loadApiKeysFromStore() {
   state.apiKey = state.apiKeys[state.keyIndex] || state.apiKeys[0] || '';
 }
 
-function saveApiKeysToStore() {
+function saveApiKeysToStore(reRender = true) {
   if (state.apiKeys.length === 0) {
     state.keyIndex = 0;
     state.apiKey = '';
@@ -1369,75 +1372,191 @@ function saveApiKeysToStore() {
   store.set(STORAGE.API_KEYS, state.apiKeys);
   store.set(STORAGE.API_KEY, state.apiKeys[0] || '');
   store.set(STORAGE.KEY_INDEX, state.keyIndex);
-  renderApiKeys();
+  if (reRender) renderApiKeys();
+  else updateKeySlotBadges();
+}
+
+function syncKeysFromInputs(save = true) {
+  if (dom.apiKeysList && dom.apiKeysList.children.length > 0) {
+    const inputs = Array.from(dom.apiKeysList.querySelectorAll('.key-slot-input'));
+    if (inputs.length > 0) {
+      state.keySlots = inputs.map(inp => inp.value.trim());
+    }
+  }
+
+  const prevActiveKey = state.apiKey;
+  state.apiKeys = [...new Set(state.keySlots.map(s => s.trim()).filter(Boolean))];
+  if (prevActiveKey && state.apiKeys.includes(prevActiveKey)) {
+    state.keyIndex = state.apiKeys.indexOf(prevActiveKey);
+  } else if (state.keyIndex >= state.apiKeys.length) {
+    state.keyIndex = 0;
+  }
+
+  if (save) {
+    saveApiKeysToStore(false);
+  } else {
+    updateKeySlotBadges();
+  }
+}
+
+function updateKeySlotBadges() {
+  if (dom.apiKeyCount) dom.apiKeyCount.textContent = String(state.apiKeys.length);
+  if (!dom.apiKeysList) return;
+
+  const cards = Array.from(dom.apiKeysList.children);
+  if (cards.length !== state.keySlots.length) {
+    renderApiKeys();
+    return;
+  }
+
+  const activeKey = state.apiKeys.length > 0
+    ? state.apiKeys[((state.keyIndex % state.apiKeys.length) + state.apiKeys.length) % state.apiKeys.length]
+    : '';
+
+  cards.forEach((card, idx) => {
+    const input = card.querySelector('.key-slot-input');
+    const val = (input?.value || '').trim();
+    const status = card.querySelector('.key-status');
+    const isActive = Boolean(val && val === activeKey);
+
+    card.classList.toggle('active', isActive);
+    if (!status) return;
+
+    status.className = 'key-status';
+    if (!val) {
+      status.textContent = 'Trống';
+    } else if (state.keyStatus[val] === 'limited') {
+      status.classList.add('limited');
+      status.textContent = '429 Quota';
+    } else if (state.keyStatus[val] === 'error') {
+      status.classList.add('error');
+      status.textContent = 'Lỗi key';
+    } else if (isActive) {
+      status.classList.add('active');
+      status.textContent = state.keyRotation === 'round_robin' ? 'Kế tiếp' : 'Đang dùng';
+    } else {
+      status.textContent = 'Sẵn sàng';
+    }
+  });
 }
 
 function renderApiKeys() {
   if (dom.apiKeyCount) dom.apiKeyCount.textContent = String(state.apiKeys.length);
   if (!dom.apiKeysList) return;
 
-  if (state.apiKeys.length === 0) {
-    dom.apiKeysList.innerHTML = '<p class="empty-hint">Chưa có API Key nào</p>';
-    return;
+  if (!Array.isArray(state.keySlots) || state.keySlots.length === 0) {
+    state.keySlots = state.apiKeys.length ? [...state.apiKeys] : [''];
   }
 
-  const activeIdx = state.keyIndex % state.apiKeys.length;
   dom.apiKeysList.innerHTML = '';
 
-  state.apiKeys.forEach((key, idx) => {
-    const item = document.createElement('div');
-    item.className = `key-item${idx === activeIdx ? ' active' : ''}`;
-    item.title = 'Nhấn để chọn key này làm key kế tiếp';
+  state.keySlots.forEach((slotVal, idx) => {
+    const card = document.createElement('div');
+    card.className = 'key-slot-card';
 
-    const mask = document.createElement('span');
-    mask.className = 'key-mask';
-    mask.textContent = `#${idx + 1} ${maskApiKey(key)}`;
+    const top = document.createElement('div');
+    top.className = 'key-slot-top';
+
+    const pickBtn = document.createElement('button');
+    pickBtn.type = 'button';
+    pickBtn.className = 'key-slot-pick';
+    pickBtn.title = 'Nhấn để chọn key này làm key đang dùng';
+
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = `Key #${idx + 1}`;
 
     const status = document.createElement('span');
-    const st = state.keyStatus[key];
-    if (st === 'limited') {
-      status.className = 'key-status limited';
-      status.textContent = '429 Quota';
-    } else if (st === 'error') {
-      status.className = 'key-status error';
-      status.textContent = 'Lỗi key';
-    } else if (idx === activeIdx) {
-      status.className = 'key-status active';
-      status.textContent = 'Kế tiếp';
-    } else {
-      status.className = 'key-status';
-      status.textContent = 'Sẵn sàng';
-    }
+    status.className = 'key-status';
 
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'bm-del';
-    del.textContent = '✕';
-    del.title = 'Xóa key này';
-    del.addEventListener('click', e => {
-      e.stopPropagation();
-      state.apiKeys.splice(idx, 1);
-      delete state.keyStatus[key];
+    pickBtn.append(labelSpan, status);
+
+    const actions = document.createElement('div');
+    actions.className = 'key-slot-actions';
+
+    const eyeBtn = document.createElement('button');
+    eyeBtn.type = 'button';
+    eyeBtn.className = 'key-eye-btn';
+    eyeBtn.title = 'Hiện / ẩn key';
+    eyeBtn.textContent = '👁️';
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'bm-del';
+    delBtn.title = 'Xóa ô key này';
+    delBtn.textContent = '✕';
+
+    const input = document.createElement('input');
+    input.type = 'password';
+    input.className = 'input-field key-slot-input';
+    input.placeholder = `Nhập Gemini API Key #${idx + 1}...`;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.value = slotVal;
+
+    let prevVal = slotVal.trim();
+    input.addEventListener('input', () => {
+      const nextVal = input.value.trim();
+      if (prevVal && prevVal !== nextVal) delete state.keyStatus[prevVal];
+      delete state.keyStatus[nextVal];
+      prevVal = nextVal;
+      syncKeysFromInputs(true);
+    });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        dom.saveApiKey?.click();
+      }
+    });
+
+    pickBtn.addEventListener('click', () => {
+      syncKeysFromInputs(false);
+      const val = input.value.trim();
+      if (!val) {
+        toast('Ô này chưa có key', 'warning');
+        input.focus();
+        return;
+      }
+      const pos = state.apiKeys.indexOf(val);
+      if (pos !== -1) {
+        state.keyIndex = pos;
+        saveApiKeysToStore(false);
+        toast(`Đang dùng Key #${idx + 1}`, 'info');
+      }
+    });
+
+    eyeBtn.addEventListener('click', () => {
+      const isHidden = input.type === 'password';
+      input.type = isHidden ? 'text' : 'password';
+      eyeBtn.textContent = isHidden ? '🙈' : '👁️';
+    });
+
+    delBtn.addEventListener('click', () => {
+      const val = input.value.trim();
+      if (val) delete state.keyStatus[val];
+      if (state.keySlots.length <= 1) {
+        state.keySlots = [''];
+      } else {
+        state.keySlots.splice(idx, 1);
+      }
+      state.apiKeys = [...new Set(state.keySlots.map(s => s.trim()).filter(Boolean))];
       if (state.keyIndex >= state.apiKeys.length) state.keyIndex = 0;
-      saveApiKeysToStore();
+      saveApiKeysToStore(true);
       toast('Đã xóa API Key', 'info');
     });
 
-    item.addEventListener('click', () => {
-      state.keyIndex = idx;
-      saveApiKeysToStore();
-      toast(`Sẽ dùng Key #${idx + 1} ở lượt dịch tiếp theo`, 'info');
-    });
-
-    item.append(mask, status, del);
-    dom.apiKeysList.appendChild(item);
+    actions.append(eyeBtn, delBtn);
+    top.append(pickBtn, actions);
+    card.append(top, input);
+    dom.apiKeysList.appendChild(card);
   });
+
+  updateKeySlotBadges();
 }
 
 function isRotatableKeyError(status, errMsg = '') {
-  if (status === 429 || status === 403 || status === 500 || status === 503) return true;
-  if (status === 400 && /(api[\s_-]?key|key_invalid|expired|quota|permission)/i.test(errMsg)) return true;
-  return /quota|rate[\s_-]?limit|resource[\s_-]?exhausted|api[\s_-]?key/i.test(errMsg);
+  // Retry on next key for any API/HTTP error (except explicit invalid JSON payload bugs)
+  if (status === 400 && /invalid json|malformed/i.test(errMsg)) return false;
+  return status >= 400 || /quota|rate[\s_-]?limit|resource[\s_-]?exhausted|api[\s_-]?key|network|timeout/i.test(errMsg);
 }
 
 function exportBackupJson() {
@@ -1485,13 +1604,15 @@ async function importBackupJson(file) {
     if (Array.isArray(data.apiKeys)) {
       const cleanedKeys = parseApiKeysInput(data.apiKeys.join('\n'));
       state.apiKeys = [...new Set([...state.apiKeys, ...cleanedKeys])];
+      state.keySlots = state.apiKeys.length ? [...state.apiKeys] : [''];
       if (typeof data.keyIndex === 'number') state.keyIndex = data.keyIndex;
-      saveApiKeysToStore();
+      saveApiKeysToStore(true);
       restoredItems.push(`${cleanedKeys.length} API Key`);
     } else if (typeof data.apiKey === 'string' && data.apiKey.trim()) {
       const k = data.apiKey.trim();
       if (!state.apiKeys.includes(k)) state.apiKeys.push(k);
-      saveApiKeysToStore();
+      state.keySlots = state.apiKeys.length ? [...state.apiKeys] : [''];
+      saveApiKeysToStore(true);
       restoredItems.push('1 API Key');
     }
 
@@ -1544,8 +1665,9 @@ async function importBackupJson(file) {
 
 // ===== TRANSLATE =====
 async function doTranslate(text) {
+  syncKeysFromInputs(true);
   if (!state.apiKeys.length) {
-    toast('Vui lòng thêm ít nhất 1 Gemini API Key trong menu!', 'error', 5000);
+    toast('Vui lòng nhập ít nhất 1 Gemini API Key trong menu!', 'error', 5000);
     openSidebar();
     return;
   }
@@ -1599,27 +1721,42 @@ async function doTranslate(text) {
         generationConfig: { temperature: 0.3, maxOutputTokens: 32768 },
       };
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: state.abortCtrl.signal,
-      });
+      let res;
+      try {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: state.abortCtrl.signal,
+        });
+      } catch (fetchErr) {
+        if (fetchErr.name === 'AbortError' || state.abortCtrl.signal.aborted) throw fetchErr;
+        state.keyStatus[apiKey] = 'error';
+        updateKeySlotBadges();
+        lastError = fetchErr;
+        if (attempt < totalKeys - 1) {
+          const nextIdx = (idx + 1) % totalKeys;
+          toast(`Key #${idx + 1} lỗi kết nối, chuyển sang Key #${nextIdx + 1}...`, 'warning', 2500);
+          await new Promise(r => setTimeout(r, 250));
+          continue;
+        }
+        throw fetchErr;
+      }
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         const errMsg = err?.error?.message || `HTTP ${res.status}`;
         if (res.status === 429 || /quota|rate|exhausted/i.test(errMsg)) {
           state.keyStatus[apiKey] = 'limited';
-        } else if (res.status === 403 || /api[\s_-]?key|invalid|expired|permission/i.test(errMsg)) {
+        } else {
           state.keyStatus[apiKey] = 'error';
         }
-        renderApiKeys();
+        updateKeySlotBadges();
         lastError = new Error(errMsg);
 
         if (attempt < totalKeys - 1 && isRotatableKeyError(res.status, errMsg)) {
           const nextIdx = (idx + 1) % totalKeys;
-          toast(`Key #${idx + 1} lỗi/hết quota (${res.status}), chuyển sang Key #${nextIdx + 1}...`, 'warning', 2500);
+          toast(`Key #${idx + 1} bị lỗi (${res.status}), đổi sang Key #${nextIdx + 1}...`, 'warning', 2500);
           await new Promise(r => setTimeout(r, 250));
           continue;
         }
@@ -1648,7 +1785,7 @@ async function doTranslate(text) {
         : idx;
       state.apiKey = state.apiKeys[state.keyIndex] || apiKey;
       store.set(STORAGE.KEY_INDEX, state.keyIndex);
-      renderApiKeys();
+      updateKeySlotBadges();
 
       const { translation, updates } = extractTranslationAndGlossary(rawOutput);
       const displayText = translation || rawOutput;
@@ -2067,27 +2204,26 @@ function bindEvents() {
   dom.overlay.addEventListener('click', closeSidebar);
   dom.welcomeOpenBtn.addEventListener('click', openSidebar);
 
-  // API Keys (single or multi-line add, rotation mode, backup export/import)
+  // API Keys (per-key slot inputs, add/save, rotation mode, backup export/import)
+  if (dom.addKeySlotBtn) {
+    dom.addKeySlotBtn.addEventListener('click', () => {
+      syncKeysFromInputs(false);
+      state.keySlots.push('');
+      renderApiKeys();
+      const inputs = dom.apiKeysList?.querySelectorAll('.key-slot-input');
+      const lastInput = inputs?.[inputs.length - 1];
+      lastInput?.focus();
+    });
+  }
   dom.saveApiKey.addEventListener('click', () => {
-    const incoming = parseApiKeysInput(dom.apiKeyInput.value);
-    if (!incoming.length) { toast('API Key trống', 'error'); return; }
-    let added = 0;
-    for (const k of incoming) {
-      if (!state.apiKeys.includes(k)) {
-        state.apiKeys.push(k);
-        added++;
-      }
-      delete state.keyStatus[k];
+    syncKeysFromInputs(false);
+    if (!state.apiKeys.length) {
+      toast('Chưa có API Key nào được nhập', 'error');
+      return;
     }
-    dom.apiKeyInput.value = '';
-    saveApiKeysToStore();
-    toast(added > 0 ? `Đã thêm ${added} API Key (Tổng: ${state.apiKeys.length}) ✅` : 'Key đã tồn tại trong danh sách', added > 0 ? 'success' : 'info');
-  });
-  dom.apiKeyInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      dom.saveApiKey.click();
-    }
+    state.keySlots = [...state.apiKeys];
+    saveApiKeysToStore(true);
+    toast(`Đã lưu ${state.apiKeys.length} API Key ✅`, 'success');
   });
   if (dom.keyRotationSelect) {
     dom.keyRotationSelect.addEventListener('change', () => {
@@ -2095,10 +2231,11 @@ function bindEvents() {
       store.set(STORAGE.KEY_ROTATION, state.keyRotation);
       toast(
         state.keyRotation === 'round_robin'
-          ? 'Chế độ: Xoay tua key từng chương + đổi khi lỗi'
-          : 'Chế độ: Giữ key chính, chỉ đổi khi hết quota',
+          ? 'Chế độ: Xoay vòng mỗi chương + tự đổi khi lỗi'
+          : 'Chế độ: Dùng key hiện tại, lỗi tự đổi sang key tiếp',
         'info'
       );
+      updateKeySlotBadges();
     });
   }
   if (dom.exportBackupBtn) {

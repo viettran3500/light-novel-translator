@@ -49,23 +49,17 @@
         </button>
       </div>
 
-      <!-- API Key (Multi-key rotation + Backup) -->
+      <!-- API Key (Per-key inputs + failover rotation + Backup) -->
       <div class="sidebar-section">
         <h3 class="section-title">🔑 Gemini API Keys (<span id="apiKeyCount">0</span>)</h3>
-        <textarea
-          id="apiKeyInput"
-          class="url-textarea"
-          placeholder="Dán 1 hoặc nhiều API Key (mỗi dòng 1 key)..."
-          rows="2"
-          spellcheck="false"
-        ></textarea>
-        <div class="input-row">
-          <button class="btn btn-save btn-full" id="saveApiKey">➕ Thêm API Key</button>
-        </div>
         <div id="apiKeysList" class="keys-list"></div>
+        <div class="backup-row" style="margin-top: 8px;">
+          <button class="btn-mini btn-mini-accent" id="addKeySlotBtn" type="button">+ Thêm ô Key</button>
+          <button class="btn-mini" id="saveApiKey" type="button">💾 Lưu Keys</button>
+        </div>
         <select id="keyRotationSelect" class="select-field" style="margin-top: 8px;">
-          <option value="round_robin" selected>🔄 Xoay tua từng chương + đổi khi hết quota</option>
-          <option value="failover">🛡️ Giữ key chính, chỉ đổi khi hết quota (429)</option>
+          <option value="failover" selected>🛡️ Dùng key hiện tại, lỗi tự đổi sang key tiếp</option>
+          <option value="round_robin">🔄 Xoay vòng mỗi chương + tự đổi khi lỗi</option>
         </select>
         <div class="backup-row">
           <button class="btn-mini" id="exportBackupBtn" type="button">💾 Xuất Backup</button>
