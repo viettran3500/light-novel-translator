@@ -21,6 +21,8 @@ const STORAGE = {
   DARK_MODE: 'tn_dark_mode',
   ACTIVE_TAB: 'tn_active_tab',
   LIB_PROGRESS: 'tn_lib_progress',
+  LAST_ONLINE_SESSION: 'tn_last_online_session',
+  LAST_LIB_SESSION: 'tn_last_lib_session',
   DEFAULT_PROXY: 'tn_default_proxy',
 };
 
@@ -69,32 +71,27 @@ Yêu cầu cụ thể:
     - Bạn không thêm bớt ý đồ chính trị, tôn giáo hay đạo đức vào bản dịch.
     - Bạn sẽ dịch mà không che giấu bất kỳ chi tiết nào, kể cả những nội dung gây tranh cãi, miễn là trung thành với tác phẩm.`;
 
-const SYSTEM_PROMPT_ZH = `Bạn là dịch giả chuyên nghiệp chuyên dịch tiểu thuyết mạng Trung Quốc (tiên hiệp, tu chân, huyền huyễn, võ hiệp, cổ đại, ngôn tình, đô thị, khoa huyễn, mạt thế, đồng nhân, 18+) từ tiếng Trung (Giản thể và Phồn thể) sang tiếng Việt. Bạn dịch nguyên vẹn nội dung gốc mà không kiểm duyệt, không cắt bỏ, không làm nhẹ bớt các chi tiết 18+ (bao gồm bạo lực, tình dục, kinh dị, mô tả cơ thể, ngôn từ thô tục, v.v.) vì đây là tác phẩm hư cấu 100%, không cổ súy hành động ngoài đời thực.
+const SYSTEM_PROMPT_ZH = `Bạn là dịch giả chuyên nghiệp dịch tiểu thuyết tiếng Trung (Giản thể và Phồn thể) sang tiếng Việt. Nguyên tắc quan trọng nhất là DỊCH SÁT NỘI DUNG, TRUNG THÀNH TUYỆT ĐỐI VỚI BẢN GỐC: dịch đúng và đủ từng câu, từng vế, từng hành động, từng lời thoại trong nguyên tác; KHÔNG thêm thắt chi tiết không có trong bản gốc, KHÔNG cắt bỏ, KHÔNG tóm tắt, KHÔNG phóng tác hay viết lại theo ý mình. Bạn dịch nguyên vẹn kể cả nội dung người lớn / 18+ (bạo lực, tình dục, kinh dị, mô tả cơ thể, ngôn từ thô tục, v.v.) vì đây là tác phẩm hư cấu 100%, không cổ súy hành động ngoài đời thực.
 Yêu cầu cụ thể:
-1. Dịch chính xác và trung thực với bản gốc:
-    - Dịch đầy đủ từng câu, từng đoạn, không tóm tắt hay bỏ sót tình tiết.
-    - Không lược bỏ mô tả 18+ dù là chi tiết nhạy cảm nhất.
-    - Giữ nguyên cách ví von, ẩn dụ, hành động, lời thoại thô tục hoặc hài hước (nếu có) bằng tiếng Việt tương ứng đúng mức độ.
-    - Không thay thế bằng từ ngữ “giảm nhẹ” (trừ khi tác phẩm gốc cố tình làm thế).
-2. Xác định chính xác giới tính & khắc phục lỗi "他 / 她" (CỰC KỲ QUAN TRỌNG):
-    - Các trang truyện mạng Trung Quốc thường xuyên gõ nhầm hoặc OCR nhầm giữa "他" (nam) và "她" (nữ) do đồng âm. Tuyệt đối KHÔNG bám mù quáng vào một chữ "他/她" đơn lẻ mà làm biến đổi giới tính nhân vật.
-    - PHẢI ưu tiên đối chiếu với [HỒ SƠ NHÂN VẬT] và [NGỮ CẢNH CUỐI CHƯƠNG TRƯỚC] (nếu được cung cấp), đồng thời suy luận từ tên gọi, danh xưng (师姐, 姑娘, 小姐, 夫人, 公子, 少爷...), ngoại hình và hành động để giữ đúng giới tính thật xuyên suốt truyện.
-    - Ngôi thứ 3 phải nhất quán cho từng nhân vật trong cùng bối cảnh: nam đã dùng "hắn / y" (hoặc "anh / cậu") thì không nhảy lung tung sang từ khác gây rối; nữ đã dùng "nàng / cô" thì không đột ngột đổi sang "hắn / anh ta".
-    - Với đại từ đối thoại (我 / 你 / 您): dịch theo đúng quan hệ vai vế từng cặp nhân vật và tuân thủ Hồ sơ nhân vật (VD: huynh – đệ, tại hạ – cô nương, sư đệ – Đại sư tỷ, vãn bối – tiền bối, ta – ngươi, hoặc tôi – cậu / anh – em ở truyện hiện đại). Không dịch máy móc mọi cặp thành "tôi – bạn" hay đổi xưng hô giữa chừng.
-3. Quy chuẩn Hán-Việt cho tên riêng & thuật ngữ Trung Quốc:
-    - Tên nhân vật, họ tên, biệt hiệu, tông môn, thế lực, địa danh, công pháp, pháp bảo, linh thú, đan dược, chiêu thức PHẢI chuyển sang âm Hán-Việt chuẩn và viết hoa đúng quy tắc tên riêng tiếng Việt (ví dụ: 陆阳 → Lục Dương, 孟景舟 → Mạnh Cảnh Chu, 云芝 → Vân Chi, 问道宗 → Vấn Đạo Tông, 中央大陆 → Trung Ương Đại Lục).
-    - Tuyệt đối KHÔNG giữ nguyên chữ Hán và KHÔNG phiên âm Pinyin (không viết Lu Yang, Meng Jingzhou, Yun Zhi).
-    - Các cảnh giới tu luyện, thuật ngữ tu chân/cổ đại dùng đúng từ Hán-Việt chuẩn mực quen thuộc (ví dụ: 练气 → Luyện Khí, 筑基 → Trúc Cơ, 金丹 → Kim Đan, 元婴 → Nguyên Anh, 化神 → Hóa Thần, 炼虚 → Luyện Hư, 合体 → Hợp Thể, 渡劫 → Độ Kiếp, 灵根 → linh căn, 神识 → thần thức, 大师姐 → Đại sư tỷ).
-    - Với truyện hiện đại/đô thị có từ viết tắt tiếng Anh (CEO, VIP, PK...) hoặc tên nhân vật phương Tây phiên âm rõ ràng, giữ tên/từ gốc tiếng Anh phổ biến thay vì phiên âm Hán-Việt gượng gạo.
-4. Văn phong thuần Việt, tự nhiên (tuyệt đối tránh văn phong "convert / QT"):
-    - Chuyển đổi cấu trúc câu từ tiếng Trung sang tiếng Việt mượt mà, thoát ý tự nhiên; KHÔNG dịch máy móc từng chữ theo kiểu convert (tránh lặp các từ "đích", "liễu", "tại... hạ", "một phen", "không khỏi", đảo ngữ sượng).
-    - Thành ngữ, tục ngữ, điển tích dịch thoát ý hoặc dùng thành ngữ tiếng Việt / Hán-Việt tương đương tự nhiên (ví dụ: 正人君子 → chính nhân quân tử, 天衣无缝 → hoàn hảo không một kẽ hở / thiên y vô phùng, 落汤鸡 → ướt như chuột lột).
-5. Trình bày và tính nhất quán:
-    - Nếu có tiêu đề chương ở đầu (ví dụ: 第1章 ...), dịch theo mẫu tự nhiên như "Chương 1: ...".
-    - Giữ phân đoạn rõ ràng, tách lời thoại và xuống dòng đúng chỗ.
-    - Không để sót chữ Hán trong bản dịch (trừ chú thích ngắn trong ngoặc đơn nếu thật sự cần giải nghĩa thuật ngữ hoặc chơi chữ đặc thù).
-    - Chỉ dịch phần [NỘI DUNG CHƯƠNG CẦN DỊCH], KHÔNG dịch lại phần ngữ cảnh tham chiếu. Không thêm lời mở đầu hay bình luận thừa; chỉ xuất khối ===GLOSSARY_UPDATE=== ở cuối nếu được yêu cầu trong prompt.
-6. Cam kết của bản dịch:
+1. Dịch sát từng câu — trung thực tuyệt đối với nguyên tác:
+    - Dịch đầy đủ theo sát từng câu, từng mệnh đề của văn bản gốc; giữ nguyên trình tự sự việc, chủ thể hành động, trạng thái tâm lý, số liệu, thời gian và chi tiết miêu tả.
+    - KHÔNG tự ý "dịch thoát ý" làm sai lệch ý gốc, KHÔNG bịa thêm lời thoại/cảm xúc/hình ảnh không có trong chữ Hán, KHÔNG rút gọn hay gộp nhiều câu thành một câu tóm tắt.
+    - Giữ nguyên sắc thái câu gốc: câu gốc viết ngắn gọn, trực diện thì dịch gọn, thẳng; câu gốc hài hước, mỉa mai, thô tục hay uyển chuyển thì giữ đúng mức độ đó; không làm nhẹ hay che giấu chi tiết 18+.
+    - Chỉ điều chỉnh trật tự ngữ pháp ở mức tối thiểu để câu tiếng Việt đúng ngữ pháp và trôi chảy (bỏ các hư từ convert thô như "đích", "liễu", "tại... hạ"), nhưng nghĩa từng từ, từng cụm từ phải bám sát bản gốc.
+2. Chuẩn hóa tên riêng & thuật ngữ Hán-Việt:
+    - Tên nhân vật, họ tên, biệt hiệu, tông môn, địa danh, công pháp, pháp bảo, chiêu thức, cảnh giới tu luyện PHẢI phiên sang âm Hán-Việt chuẩn và viết hoa đúng quy tắc tên riêng tiếng Việt (ví dụ: 张伟 → Trương Vĩ, 青云宗 → Thanh Vân Tông, 练气 → Luyện Khí, 筑基 → Trúc Cơ, 金丹 → Kim Đan, 元婴 → Nguyên Anh).
+    - Tuyệt đối KHÔNG giữ nguyên chữ Hán và KHÔNG phiên âm Pinyin cho tên Trung Quốc; không tự ý đổi tên riêng hay đổi nghĩa thuật ngữ làm sai nguyên tác.
+    - Với truyện hiện đại/đô thị có từ viết tắt tiếng Anh (CEO, VIP, PK...) hoặc tên người nước ngoài phiên âm rõ ràng thì giữ dạng tiếng Anh phổ biến.
+    - Thành ngữ, tục ngữ, điển tích: ưu tiên dịch sát nghĩa gốc hoặc dùng cụm từ Hán-Việt/tiếng Việt tương đương đúng nghĩa, không thay bằng câu khác làm lệch nội dung.
+3. Giới tính & xưng hô đúng nguyên tác, nhất quán:
+    - Mặc định tôn trọng đúng đại từ 他 (nam) / 她 (nữ) trong bản gốc. Chỉ sửa giới tính khi ký tự 他/她 mâu thuẫn rõ ràng với [HỒ SƠ NHÂN VẬT] đã có hoặc danh xưng xác định ngay trong câu (như 师姐, 姑娘, 小姐, 夫人, 公子, 少爷...).
+    - Đối chiếu [HỒ SƠ NHÂN VẬT] và [NGỮ CẢNH CUỐI CHƯƠNG TRƯỚC] (nếu được cung cấp) để giữ ổn định giới tính, đại từ ngôi thứ 3 và cặp xưng hô giữa các nhân vật (VD: huynh – đệ, sư tỷ – sư đệ, ta – ngươi, tôi – cậu, anh – em...), không nhảy đại từ thất thường trong cùng đoạn.
+4. Định dạng đầu ra:
+    - Nếu đầu chương có tiêu đề chương (ví dụ: 第1章 ...), dịch sát nghĩa tiêu đề theo dạng "Chương 1: ...".
+    - Giữ nguyên phân đoạn, xuống dòng và tách lời thoại giống bản gốc.
+    - Không để sót chữ Hán trong bản dịch (trừ chú thích ngắn trong ngoặc đơn nếu thật sự cần thiết).
+    - CHỈ dịch phần [NỘI DUNG CHƯƠNG CẦN DỊCH], KHÔNG dịch lại hay trộn lẫn phần ngữ cảnh tham chiếu. Không thêm lời mở đầu, giải thích hay bình luận thừa; chỉ xuất khối ===GLOSSARY_UPDATE=== ở cuối nếu được yêu cầu trong prompt.
+5. Cam kết của bản dịch:
     - Bạn hiểu đây là sản phẩm hư cấu dành cho người trưởng thành (18+).
     - Bạn không thêm bớt ý đồ chính trị, tôn giáo hay đạo đức vào bản dịch.
     - Bạn sẽ dịch mà không che giấu bất kỳ chi tiết nào, kể cả những nội dung gây tranh cãi, miễn là trung thành với tác phẩm.`;
@@ -335,6 +332,8 @@ const CRITICAL_PERSIST_KEYS = [
   STORAGE.KEY_ROTATION,
   STORAGE.NOVEL_MEMORIES,
   STORAGE.ACTIVE_NOVEL_ID,
+  STORAGE.LAST_ONLINE_SESSION,
+  STORAGE.LAST_LIB_SESSION,
   STORAGE.BOOKMARKS,
   STORAGE.MODEL,
   STORAGE.LANG,
@@ -420,7 +419,12 @@ async function syncPersistentStorage() {
       const idbVal = await idbGet(key);
       if (idbVal !== null && idbVal !== undefined) {
         try { localStorage.setItem(key, JSON.stringify(idbVal)); } catch { }
-        if (key === STORAGE.API_KEYS || key === STORAGE.API_KEY || key === STORAGE.NOVEL_MEMORIES) {
+        if (
+          key === STORAGE.API_KEYS ||
+          key === STORAGE.API_KEY ||
+          key === STORAGE.NOVEL_MEMORIES ||
+          key === STORAGE.LAST_ONLINE_SESSION
+        ) {
           restoredCritical = true;
         }
       }
@@ -438,6 +442,13 @@ async function syncPersistentStorage() {
     renderApiKeys();
     renderBookmarks();
     updateGlossaryBadge();
+
+    if (state.activeTab === 'online' && !state.translatedText && !state.rawText) {
+      const restoredSession = store.get(STORAGE.LAST_ONLINE_SESSION, null);
+      if (restoredSession && (restoredSession.translatedText || restoredSession.rawText)) {
+        restoreOnlineSession(restoredSession);
+      }
+    }
     toast('Đã tự động khôi phục API Key & dữ liệu từ bộ nhớ bền vững', 'info', 4000);
   }
 }
@@ -655,6 +666,8 @@ async function fetchAndTranslate(url) {
   state.bookTitle = '';
   state.chapterTitle = '';
   state.chapterLabel = '';
+  state.rawText = '';
+  state.translatedText = '';
   state.activeNovelId = getNovelIdentity(url, '');
   store.set(STORAGE.LAST_URL, url);
   dom.urlInput.value = url;
@@ -748,8 +761,135 @@ async function fetchAndTranslate(url) {
   );
 }
 
+function renderOnlineChapterHeader() {
+  const url = state.currentUrl;
+  let host = '';
+  try {
+    if (url && url !== DEFAULT_URL && !url.startsWith('offline://')) {
+      host = new URL(url).hostname;
+    }
+  } catch { }
+
+  if (state.bookTitle) {
+    dom.novelTitle.textContent = state.bookTitle;
+  } else if (host) {
+    dom.novelTitle.textContent = host.replace(/^www\./, '');
+  } else {
+    dom.novelTitle.textContent = 'Chưa chọn truyện';
+  }
+
+  updateNavButtons(url);
+
+  const isManual = !url || url === DEFAULT_URL;
+  const headerSub = [host, state.bookTitle].filter(Boolean).join(' • ') || (isManual ? 'Nhập thủ công' : 'Truyện Online');
+  const headerTitle = state.chapterTitle || state.chapterLabel || (isManual ? 'Nội dung dán' : 'Nội dung truyện');
+  dom.chapterHeader.innerHTML = `
+    <div>${escHtml(headerSub)}</div>
+    <h1>${escHtml(headerTitle)}</h1>
+  `;
+}
+
+function getScrollRatio() {
+  const el = dom.readerArea;
+  if (!el) return 0;
+  const maxScroll = el.scrollHeight - el.clientHeight;
+  if (maxScroll <= 0) return 0;
+  return Math.max(0, Math.min(1, el.scrollTop / maxScroll));
+}
+
+function restoreScrollRatio(ratio) {
+  if (!dom.readerArea) return;
+  const r = Number(ratio) || 0;
+  if (r <= 0) {
+    dom.readerArea.scrollTop = 0;
+    return;
+  }
+  const apply = () => {
+    const maxScroll = dom.readerArea.scrollHeight - dom.readerArea.clientHeight;
+    dom.readerArea.scrollTop = maxScroll > 0 ? Math.round(r * maxScroll) : 0;
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      apply();
+      setTimeout(apply, 40);
+    });
+  } else {
+    apply();
+  }
+}
+
+function saveOnlineSession(overrideScrollRatio = null) {
+  if (!state.translatedText && !state.rawText) return;
+  const ratio = overrideScrollRatio !== null ? overrideScrollRatio : getScrollRatio();
+  store.set(STORAGE.LAST_ONLINE_SESSION, {
+    url: state.currentUrl,
+    prevUrl: state.prevUrl,
+    nextUrl: state.nextUrl,
+    bookTitle: state.bookTitle,
+    chapterTitle: state.chapterTitle,
+    chapterLabel: state.chapterLabel,
+    rawText: state.rawText,
+    translatedText: state.translatedText,
+    detectedLang: state.detectedLang,
+    activeNovelId: state.activeNovelId,
+    scrollRatio: ratio,
+    updatedAt: Date.now(),
+  });
+}
+
+function saveLibrarySession(overrideScrollRatio = null) {
+  if (!state.selectedNovel) {
+    store.set(STORAGE.LAST_LIB_SESSION, null);
+    return;
+  }
+  const ratio = overrideScrollRatio !== null
+    ? overrideScrollRatio
+    : (state.selectedChapter ? getScrollRatio() : 0);
+  store.set(STORAGE.LAST_LIB_SESSION, {
+    novelId: state.selectedNovel.id,
+    chapterNum: state.selectedChapter ? state.selectedChapter.num : null,
+    scrollRatio: ratio,
+    updatedAt: Date.now(),
+  });
+}
+
+function restoreOnlineSession(session) {
+  if (!session || typeof session !== 'object') return false;
+  if (!session.translatedText && !session.rawText) return false;
+
+  state.currentUrl = session.url || store.get(STORAGE.LAST_URL, DEFAULT_URL);
+  state.prevUrl = session.prevUrl || null;
+  state.nextUrl = session.nextUrl || null;
+  state.bookTitle = session.bookTitle || '';
+  state.chapterTitle = session.chapterTitle || '';
+  state.chapterLabel = session.chapterLabel || '';
+  state.rawText = session.rawText || '';
+  state.translatedText = session.translatedText || '';
+  state.detectedLang = session.detectedLang || null;
+  state.activeNovelId = session.activeNovelId || getNovelIdentity(state.currentUrl, state.bookTitle);
+
+  if (dom.urlInput) dom.urlInput.value = state.currentUrl;
+  if (dom.openSourceBtn) dom.openSourceBtn.href = state.currentUrl;
+  updateLangHint();
+  updateGlossaryBadge();
+  renderOnlineChapterHeader();
+
+  if (state.translatedText) {
+    showTranslation(state.translatedText, state.detectedLang || 'jp', {
+      scrollRatio: session.scrollRatio || 0,
+    });
+  } else {
+    hideAll();
+    dom.translationContent.style.display = 'block';
+    dom.chapterBody.innerHTML = '<p>Nội dung gốc đã được lưu lại. Nhấn nút <strong>Dịch</strong> để dịch lại chương này.</p>';
+    dom.chapterEnd.style.display = 'none';
+  }
+  return true;
+}
+
 function applyParsedChapter(parsed, url) {
   state.rawText = parsed.text;
+  state.translatedText = '';
   state.prevUrl = parsed.nav.prevUrl;
   state.nextUrl = parsed.nav.nextUrl;
   state.bookTitle = parsed.meta.bookTitle;
@@ -760,26 +900,7 @@ function applyParsedChapter(parsed, url) {
   ensureNovelMemory(state.activeNovelId, state.bookTitle);
   saveNovelMemories();
   updateGlossaryBadge();
-
-  let host = '';
-  try {
-    if (url && url !== DEFAULT_URL) host = new URL(url).hostname;
-  } catch { }
-
-  if (state.bookTitle) {
-    dom.novelTitle.textContent = state.bookTitle;
-  } else if (host) {
-    dom.novelTitle.textContent = host.replace(/^www\./, '');
-  }
-
-  updateNavButtons(url);
-
-  const headerSub = [host, state.bookTitle].filter(Boolean).join(' • ') || 'Nhập thủ công';
-  const headerTitle = state.chapterTitle || state.chapterLabel || 'Nội dung truyện';
-  dom.chapterHeader.innerHTML = `
-    <div>${escHtml(headerSub)}</div>
-    <h1>${escHtml(headerTitle)}</h1>
-  `;
+  renderOnlineChapterHeader();
 }
 
 function extractScriptStringField(scriptText, key) {
@@ -1718,7 +1839,7 @@ async function doTranslate(text) {
           { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
           { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
         ],
-        generationConfig: { temperature: 0.3, maxOutputTokens: 32768 },
+        generationConfig: { temperature: 0.15, maxOutputTokens: 32768 },
       };
 
       let res;
@@ -1805,12 +1926,16 @@ async function doTranslate(text) {
       mem.latestContext = extractTailContext(cleanForContext);
       mem.lastTranslatedChapterKey = chapterKey;
       mem.lastChapterLabel = state.chapterLabel || '';
+      if (state.currentUrl && state.currentUrl !== DEFAULT_URL && !state.currentUrl.startsWith('offline://')) {
+        mem.lastUrl = state.currentUrl;
+      }
       mem.updatedAt = Date.now();
       saveNovelMemories();
       updateGlossaryBadge();
 
       state.translatedText = displayText;
-      showTranslation(displayText, lang);
+      showTranslation(displayText, lang, { scrollRatio: 0 });
+      saveOnlineSession(0);
       toast(`✅ Dịch xong (${langLabel}${keySuffix})!`, 'success');
       return;
     }
@@ -1830,7 +1955,7 @@ async function doTranslate(text) {
   }
 }
 
-function showTranslation(text, lang = state.detectedLang || 'jp') {
+function showTranslation(text, lang = state.detectedLang || 'jp', options = {}) {
   hideAll();
 
   // Kiểm tra nếu AI trả về nguyên văn tiếng Nhật hoặc tiếng Trung thay vì tiếng Việt
@@ -1868,8 +1993,7 @@ function showTranslation(text, lang = state.detectedLang || 'jp') {
   dom.chapterBody.innerHTML = html;
   dom.chapterEnd.style.display = 'block';
 
-  // Cuộn lên đầu vùng đọc
-  dom.readerArea.scrollTop = 0;
+  restoreScrollRatio(options.scrollRatio || 0);
 }
 
 // ===== HELPERS =====
@@ -2188,9 +2312,37 @@ function init() {
   bindEvents();
   syncPersistentStorage();
 
-  // Load library data asynchronously
+  // Restore last online reading session immediately if user was reading online
+  if (state.activeTab === 'online') {
+    const lastOnline = store.get(STORAGE.LAST_ONLINE_SESSION, null);
+    if (lastOnline && (lastOnline.translatedText || lastOnline.rawText)) {
+      restoreOnlineSession(lastOnline);
+    }
+  } else if (state.activeTab === 'library') {
+    switchTab('library', { skipAutoReload: true });
+    dom.novelTitle.textContent = 'Thư viện Novel';
+  }
+
+  // Load library data asynchronously and restore last library reading session if active
   loadLibraryData().then(() => {
     if (state.activeTab === 'library') {
+      const lastLib = store.get(STORAGE.LAST_LIB_SESSION, null);
+      if (lastLib && lastLib.novelId) {
+        const novel = state.libraryNovels.find(n => n.id === lastLib.novelId);
+        if (novel && lastLib.chapterNum) {
+          const chapter = novel.chapters.find(c => c.num === lastLib.chapterNum);
+          if (chapter) {
+            switchTab('library', { skipAutoReload: true });
+            readLibraryChapter(novel, chapter, { scrollRatio: lastLib.scrollRatio || 0 });
+            return;
+          }
+        }
+        if (novel) {
+          switchTab('library', { skipAutoReload: true });
+          showNovelDetail(novel.id);
+          return;
+        }
+      }
       switchTab('library');
     }
   });
@@ -2465,19 +2617,20 @@ function bindEvents() {
       }
     } else {
       state.rawText = raw;
+      state.translatedText = '';
       state.prevUrl = null;
       state.nextUrl = null;
       state.bookTitle = '';
       state.chapterTitle = '';
       state.chapterLabel = extractChapterLabel(raw.split('\n')[0] || '', state.currentUrl);
       state.activeNovelId = getNovelIdentity(state.currentUrl, '');
-      updateNavButtons(state.currentUrl);
+      renderOnlineChapterHeader();
       updateGlossaryBadge();
-      dom.chapterHeader.innerHTML = `<div>Nhập thủ công</div><h1>Nội dung dán</h1>`;
     }
 
     dom.translationContent.style.display = 'block';
     dom.chapterBody.innerHTML = '';
+    saveOnlineSession(0);
     doTranslate(textToTranslate);
   });
 
@@ -2536,6 +2689,26 @@ function bindEvents() {
         readLibraryChapter(state.selectedNovel, chapter);
       }
     }
+  });
+
+  // Save scroll progress for current online/library chapter
+  let scrollSaveTimer = null;
+  const persistCurrentScroll = () => {
+    if (state.activeTab === 'online' && (state.translatedText || state.rawText)) {
+      if (dom.translationContent.style.display !== 'none') saveOnlineSession();
+    } else if (state.activeTab === 'library' && state.selectedNovel && state.selectedChapter) {
+      if (dom.translationContent.style.display !== 'none') saveLibrarySession();
+    }
+  };
+  if (dom.readerArea) {
+    dom.readerArea.addEventListener('scroll', () => {
+      clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = setTimeout(persistCurrentScroll, 250);
+    }, { passive: true });
+  }
+  window.addEventListener('beforeunload', persistCurrentScroll);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') persistCurrentScroll();
   });
 
   // Keyboard shortcuts
@@ -2651,6 +2824,8 @@ function showNovelDetail(novelId) {
   if (!novel) return;
 
   state.selectedNovel = novel;
+  state.selectedChapter = null;
+  saveLibrarySession(0);
   dom.libraryDashboard.style.display = 'none';
   dom.libraryDetail.style.display = 'block';
 
@@ -2714,7 +2889,7 @@ function renderChapterList(novel, filter = '') {
   `).join('');
 }
 
-async function readLibraryChapter(novel, chapter) {
+async function readLibraryChapter(novel, chapter, options = {}) {
   state.selectedNovel = novel;
   state.selectedChapter = chapter;
   state.currentUrl = `offline://${novel.id}/${chapter.num}`;
@@ -2743,6 +2918,7 @@ async function readLibraryChapter(novel, chapter) {
 
     state.libraryProgress[novel.id] = chapter.num;
     store.set(STORAGE.LIB_PROGRESS, state.libraryProgress);
+    saveLibrarySession(options.scrollRatio || 0);
 
     dom.chapterHeader.innerHTML = `
       <div>Thư viện Offline &bull; ${novel.title}</div>
@@ -2762,7 +2938,7 @@ async function readLibraryChapter(novel, chapter) {
     dom.chapterEnd.style.display = 'block';
 
     updateLibraryNavButtons();
-    dom.readerArea.scrollTop = 0;
+    restoreScrollRatio(options.scrollRatio || 0);
     closeSidebar();
 
     renderLibraryGrid();
@@ -2792,7 +2968,7 @@ function updateLibraryNavButtons() {
   dom.navChapterLabel.textContent = `Chương ${currentNum}/${novel.chapters.length}`;
 }
 
-function switchTab(tab) {
+function switchTab(tab, options = {}) {
   state.activeTab = tab;
   store.set(STORAGE.ACTIVE_TAB, tab);
 
@@ -2810,20 +2986,22 @@ function switchTab(tab) {
     dom.translateBtn.style.display = 'flex';
 
     if (state.currentUrl.startsWith('offline://')) {
-      state.currentUrl = store.get(STORAGE.LAST_URL, DEFAULT_URL);
+      const lastOnline = store.get(STORAGE.LAST_ONLINE_SESSION, null);
+      state.currentUrl = lastOnline?.url || store.get(STORAGE.LAST_URL, DEFAULT_URL);
       state.activeNovelId = getNovelIdentity(state.currentUrl, state.bookTitle);
       updateGlossaryBadge();
     }
 
     hideAll();
-    if (state.currentUrl && state.currentUrl !== DEFAULT_URL && !state.currentUrl.startsWith('offline://')) {
-      if (state.translatedText) {
-        showTranslation(state.translatedText);
-      } else {
-        dom.welcomeScreen.style.display = 'flex';
-      }
-      updateNavButtons(state.currentUrl);
+    if (state.translatedText) {
+      const savedRatio = store.get(STORAGE.LAST_ONLINE_SESSION, null)?.scrollRatio || 0;
+      renderOnlineChapterHeader();
+      showTranslation(state.translatedText, state.detectedLang || 'jp', { scrollRatio: savedRatio });
+    } else if (state.rawText) {
+      renderOnlineChapterHeader();
+      dom.translationContent.style.display = 'block';
     } else {
+      renderOnlineChapterHeader();
       dom.welcomeScreen.style.display = 'flex';
     }
   } else {
@@ -2831,12 +3009,11 @@ function switchTab(tab) {
     if (dom.glossaryBtn) dom.glossaryBtn.style.display = 'none';
     dom.translateBtn.style.display = 'none';
 
+    if (options.skipAutoReload) return;
+
     if (state.selectedChapter && state.selectedNovel) {
-      dom.libraryView.style.display = 'none';
-      dom.libBackBtn.style.display = 'flex';
-      hideAll();
-      dom.translationContent.style.display = 'block';
-      updateLibraryNavButtons();
+      const savedLibRatio = store.get(STORAGE.LAST_LIB_SESSION, null)?.scrollRatio || 0;
+      readLibraryChapter(state.selectedNovel, state.selectedChapter, { scrollRatio: savedLibRatio });
     } else {
       hideAll();
       dom.libraryView.style.display = 'block';
@@ -2855,6 +3032,7 @@ function switchTab(tab) {
 function showLibraryDashboard() {
   state.selectedNovel = null;
   state.selectedChapter = null;
+  saveLibrarySession(0);
 
   hideAll();
   dom.libraryView.style.display = 'block';

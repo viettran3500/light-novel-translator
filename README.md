@@ -19,7 +19,7 @@ Công cụ đọc và dịch **Light Novel Nhật Bản & Web Novel Trung Quốc
 - ⚡ **Quick Links** truy cập nhanh các trang phổ biến
 - 🔄 **Tự động dịch** khi tải trang
 - 📋 **Copy** nội dung gốc & bản dịch
-- 💾 **Lưu cài đặt** tự động vào trình duyệt (localStorage)
+- 💾 **Lưu cài đặt & vị trí đang đọc** tự động vào `localStorage` + `IndexedDB` (reload trang tự mở lại đúng chương và vị trí cuộn đang đọc ở cả tab Online lẫn Thư viện)
 - ⌨️ **Phím tắt**: `Ctrl+Enter` = Dịch, `Esc` = Đóng/Hủy
 
 ---
