@@ -249,6 +249,7 @@ let state = {
   darkMode: true,
   rawText: '',          // scraped Japanese/Chinese text
   translatedText: '',   // last translated output
+  isLoading: false,
   abortCtrl: null,
   proxyIdx: 0,
   activeTab: 'online', // 'online' | 'library'
@@ -492,11 +493,55 @@ function toast(msg, type = 'info', ms = 3000) {
   setTimeout(() => { el.classList.add('fade-out'); setTimeout(() => el.remove(), 300); }, ms);
 }
 
-// ===== LOADING =====
+// ===== LOADING & SCREEN WAKE LOCK =====
+let wakeLockSentinel = null;
+let wakeLockPending = false;
+
+/** Acquire a screen wake lock while loading or translating to prevent mobile sleep. */
+async function acquireWakeLock() {
+  if (!state.isLoading) return;
+  if (typeof navigator === 'undefined' || !navigator.wakeLock?.request) return;
+  if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return;
+  if ((wakeLockSentinel && !wakeLockSentinel.released) || wakeLockPending) return;
+
+  wakeLockPending = true;
+  try {
+    const sentinel = await navigator.wakeLock.request('screen');
+    if (!state.isLoading) {
+      await sentinel.release?.().catch(() => {});
+      return;
+    }
+    wakeLockSentinel = sentinel;
+    sentinel.addEventListener?.('release', () => {
+      if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+    }, { once: true });
+  } catch {
+    // Ignore unsupported browsers, low-battery restrictions, or non-HTTPS contexts
+  } finally {
+    wakeLockPending = false;
+  }
+}
+
+/** Release any active screen wake lock when loading finishes, errors, or is cancelled. */
+function releaseWakeLock() {
+  const current = wakeLockSentinel;
+  wakeLockSentinel = null;
+  if (current && !current.released) {
+    current.release?.().catch(() => {});
+  }
+}
+
 function setLoading(on, text = 'Đang xử lý...') {
-  dom.loadingOverlay.classList.toggle('active', on);
+  const active = Boolean(on);
+  state.isLoading = active;
+  dom.loadingOverlay.classList.toggle('active', active);
   dom.loadingText.textContent = text;
-  if (!on) state.abortCtrl = null;
+  if (active) {
+    acquireWakeLock();
+  } else {
+    state.abortCtrl = null;
+    releaseWakeLock();
+  }
 }
 
 // ===== ERROR DISPLAY =====
@@ -2754,7 +2799,11 @@ function bindEvents() {
   }
   window.addEventListener('beforeunload', persistCurrentScroll);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') persistCurrentScroll();
+    if (document.visibilityState === 'hidden') {
+      persistCurrentScroll();
+    } else if (document.visibilityState === 'visible' && state.isLoading) {
+      acquireWakeLock();
+    }
   });
 
   // Keyboard shortcuts
