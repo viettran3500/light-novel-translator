@@ -219,6 +219,10 @@ const PROXIES = [
     build: u => `https://api.allorigins.win/get?url=${encodeURIComponent(u)}`,
     parse: async r => {
       const data = await r.json();
+      const upstreamCode = Number(data?.status?.http_code || 0);
+      if (upstreamCode >= 400) {
+        throw new Error(`HTTP ${upstreamCode} từ trang nguồn`);
+      }
       return decodeAllOriginsContents(data?.contents);
     },
   },
@@ -720,9 +724,51 @@ function isChallengePage(html) {
     html.includes('challenges.cloudflare.com') ||
     html.includes('cf-browser-verification') ||
     html.includes('cf_chl_opt') ||
+    html.includes('cf-error-details') ||
+    html.includes('Attention Required! | Cloudflare') ||
+    html.includes('DDoS-Guard') ||
     html.includes('Enable JavaScript and cookies to continue') ||
     (/<title>\s*Just a moment\.\.\.\s*<\/title>/i.test(html) && html.length < 25000)
   );
+}
+
+/** Detect broken proxy responses (challenges, GAS auth/errors, empty body, or GBK/UTF-8 mojibake). */
+function detectProxyContentError(html, parsed) {
+  if (typeof html !== 'string' || html.length < 100) return 'Nội dung rỗng';
+  if (isChallengePage(html)) return 'Trang web bật bảo vệ chống bot (Cloudflare)';
+
+  if (
+    html.includes('google.com/accounts') ||
+    html.includes('botguard') ||
+    html.includes('hiddenMultipleChoiceIdentifier') ||
+    html.includes('accounts.google.com') ||
+    html.includes('Service Login') ||
+    html.startsWith('Error:')
+  ) {
+    return 'GAS chưa mở quyền "Anyone" hoặc script proxy bị lỗi';
+  }
+
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const titleText = titleMatch ? titleMatch[1].trim() : '';
+  if (html.length < 25000 && /(Access denied|403 Forbidden|404 Not Found|502 Bad Gateway|503 Service|Verify you are human)/i.test(titleText)) {
+    return `Proxy hoặc trang nguồn báo lỗi (${titleText.slice(0, 60)})`;
+  }
+
+  const text = parsed?.text || '';
+  if (!text || text.length < 50) return 'Không trích được nội dung truyện';
+  if (/^\s*\{[\s\S]*"(?:error|message|status)"[\s\S]*\}\s*$/i.test(text)) {
+    return 'Proxy trả về JSON lỗi thay vì nội dung truyện';
+  }
+
+  const textFffd = (text.match(/\uFFFD/g) || []).length;
+  const htmlFffd = (html.match(/\uFFFD/g) || []).length;
+  const mojibakePair = (text.match(/锟斤拷/g) || []).length;
+  if (textFffd >= 5 || (textFffd / text.length) > 0.005 || htmlFffd >= 20 || mojibakePair >= 2) {
+    const count = Math.max(textFffd, htmlFffd, mojibakePair);
+    return `Nội dung bị lỗi mã chữ (${count} ký tự hỏng — proxy đọc sai bảng mã GBK/UTF-8)`;
+  }
+
+  return '';
 }
 
 async function fetchAndTranslate(url) {
@@ -792,28 +838,18 @@ async function fetchAndTranslate(url) {
         continue;
       }
 
-      if (!html || html.length < 100) { lastErr = `${p.name}: Nội dung rỗng`; continue; }
-
-      if (isChallengePage(html)) {
-        lastErr = `${p.name}: Trang web bật bảo vệ chống bot (Cloudflare)`;
-        continue;
-      }
-
-      // Check if Google Apps Script returned a Google Login / BotGuard page or error
-      if (typeof html === 'string' && (
-        html.includes('google.com/accounts') ||
-        html.includes('botguard') ||
-        html.includes('hiddenMultipleChoiceIdentifier') ||
-        html.includes('accounts.google.com') ||
-        html.includes('Service Login') ||
-        html.startsWith('Error:')
-      )) {
-        lastErr = `${p.name}: GAS chưa mở quyền "Anyone" (Ai cũng có truy cập) hoặc script bị lỗi`;
+      const preErr = detectProxyContentError(html, { text: 'placeholder'.repeat(10) });
+      if (preErr && preErr !== 'Không trích được nội dung truyện') {
+        lastErr = `${p.name}: ${preErr}`;
         continue;
       }
 
       const parsed = parseChapterHtml(html, url);
-      if (!parsed.text || parsed.text.length < 50) { lastErr = `${p.name}: Không trích được nội dung`; continue; }
+      const contentErr = detectProxyContentError(html, parsed);
+      if (contentErr) {
+        lastErr = `${p.name}: ${contentErr}`;
+        continue;
+      }
 
       setLoading(false);
       applyParsedChapter(parsed, url);
@@ -828,11 +864,12 @@ async function fetchAndTranslate(url) {
     }
   }
 
-  // All proxies failed → show error
+  // All proxies failed or returned corrupted content → stop and show error (never translate)
   setLoading(false);
+  toast('Tải nội dung qua proxy bị lỗi — đã dừng, không dịch tiếp.', 'error', 5000);
   showError(
-    'Lỗi tải trang',
-    `Không thể tải được nội dung từ trang web này sau khi thử qua ${PROXIES.length} proxy.\nLỗi cuối: ${lastErr}\n\nMẹo: Nếu trang chặn bot (như 69shuba/Cloudflare), hãy mở trang gốc, copy nội dung (hoặc mã nguồn HTML) và chọn "Nhập nội dung thủ công".`,
+    'Lỗi tải trang qua proxy',
+    `Không thể lấy được nội dung hợp lệ qua ${PROXIES.length} proxy nên đã dừng để tránh dịch sai.\nLỗi cuối: ${lastErr}\n\nMẹo: Nếu trang chặn bot hoặc bị proxy làm hỏng mã chữ GBK (như 69shuba), hãy mở trang gốc trên trình duyệt, copy toàn bộ chữ (hoặc mã nguồn HTML) và chọn "Nhập nội dung thủ công".`,
     url
   );
 }
