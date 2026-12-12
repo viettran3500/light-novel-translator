@@ -32,6 +32,8 @@ const DEFAULT_STYLE = 'auto';
 const DEFAULT_KEY_ROTATION = 'failover';
 const DEFAULT_URL = 'https://ncode.syosetu.com/';
 const FONT_MIN = 13, FONT_MAX = 28;
+const CHUNK_TRIGGER_CHARS = 3200;
+const CHUNK_TARGET_CHARS = 2500;
 
 const STYLE_PRESETS = {
   auto: '',
@@ -1449,6 +1451,102 @@ function mergeGlossaryUpdates(mem, updates) {
   return changed;
 }
 
+function splitOversizedSentences(line, limit) {
+  const parts = line.match(/[^。！？!?.]*[。！？!?.]+[”"」』）\)]*\s*|.+$/g);
+  if (!parts || parts.length <= 1) {
+    const slices = [];
+    for (let i = 0; i < line.length; i += limit) {
+      slices.push(line.slice(i, i + limit));
+    }
+    return slices;
+  }
+  const merged = [];
+  let cur = '';
+  for (const seg of parts) {
+    if (seg.length > limit) {
+      if (cur.trim()) { merged.push(cur.trim()); cur = ''; }
+      for (let i = 0; i < seg.length; i += limit) merged.push(seg.slice(i, i + limit));
+      continue;
+    }
+    if (cur && (cur.length + seg.length) > limit) {
+      merged.push(cur.trim());
+      cur = seg;
+    } else {
+      cur += seg;
+    }
+  }
+  if (cur.trim()) merged.push(cur.trim());
+  return merged;
+}
+
+function splitOversizedUnit(unit, limit) {
+  const lines = unit.split(/\n+/).map(l => l.trim()).filter(Boolean);
+  if (lines.length > 1) {
+    const out = [];
+    for (const line of lines) {
+      if (line.length <= limit) out.push(line);
+      else out.push(...splitOversizedSentences(line, limit));
+    }
+    return out;
+  }
+  return splitOversizedSentences(unit, limit);
+}
+
+function packUnitsBalanced(units, separator, targetSize, hardMax) {
+  const totalLen = units.reduce((sum, u, i) => sum + u.length + (i > 0 ? separator.length : 0), 0);
+  let remainingChunks = Math.max(2, Math.ceil(totalLen / targetSize));
+  let remainingLen = totalLen;
+
+  const chunks = [];
+  let current = [];
+  let curLen = 0;
+
+  for (const unit of units) {
+    const sepLen = current.length ? separator.length : 0;
+    const withUnitLen = curLen + sepLen + unit.length;
+    const avgTarget = remainingLen / remainingChunks;
+
+    const shouldFlush = current.length > 0 && (
+      withUnitLen > hardMax ||
+      (remainingChunks > 1 && curLen >= avgTarget * 0.72 && Math.abs(curLen - avgTarget) <= Math.abs(withUnitLen - avgTarget))
+    );
+
+    if (shouldFlush) {
+      chunks.push(current.join(separator));
+      remainingLen = Math.max(0, remainingLen - curLen - separator.length);
+      remainingChunks = Math.max(1, remainingChunks - 1);
+      current = [unit];
+      curLen = unit.length;
+    } else {
+      current.push(unit);
+      curLen = withUnitLen;
+    }
+  }
+
+  if (current.length) chunks.push(current.join(separator));
+  return chunks;
+}
+
+/** Split long chapters at paragraph or sentence boundaries into balanced chunks for higher accuracy. */
+function splitChapterIntoChunks(text, triggerChars = CHUNK_TRIGGER_CHARS, targetChars = CHUNK_TARGET_CHARS) {
+  const normalized = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!normalized) return [];
+  if (normalized.length <= triggerChars) return [normalized];
+
+  const hardMax = Math.max(triggerChars, Math.round(targetChars * 1.35));
+  const rawParas = normalized.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+  const units = [];
+  for (const p of rawParas) {
+    if (p.length <= hardMax) {
+      units.push(p);
+    } else {
+      units.push(...splitOversizedUnit(p, hardMax));
+    }
+  }
+  if (units.length <= 1) return units;
+  return packUnitsBalanced(units, '\n\n', targetChars, hardMax);
+}
+
 function extractTailContext(cleanedText, maxChars = 420) {
   if (!cleanedText) return '';
   const trimmed = cleanedText.trim();
@@ -1472,7 +1570,7 @@ function getCurrentChapterKey() {
   return state.chapterTitle || state.chapterLabel || `manual:${(state.rawText || '').slice(0, 48)}`;
 }
 
-function buildTranslateUserPrompt(text, mem, styleKey, autoGlossary, chapterKey) {
+function buildTranslateUserPrompt(text, mem, styleKey, autoGlossary, chapterKey, options = {}) {
   const sections = [];
 
   const styleDesc = STYLE_PRESETS[styleKey] || '';
@@ -1504,13 +1602,23 @@ function buildTranslateUserPrompt(text, mem, styleKey, autoGlossary, chapterKey)
     sections.push(`[STORY GLOSSARY (highest priority — follow strictly if present)]\n${glossaryLines.join('\n')}`);
   }
 
-  // When re-translating the same chapter, use the context from BEFORE this chapter
-  const contextToSend = (chapterKey && chapterKey === mem?.lastTranslatedChapterKey)
-    ? mem.prevContext
-    : mem?.latestContext;
+  // When re-translating the same chapter, use the context from BEFORE this chapter unless overridden by prior chunk tail
+  const hasContextOverride = typeof options.contextOverride === 'string';
+  const contextToSend = hasContextOverride
+    ? options.contextOverride
+    : ((chapterKey && chapterKey === mem?.lastTranslatedChapterKey)
+      ? mem.prevContext
+      : mem?.latestContext);
 
   if (contextToSend && contextToSend.trim()) {
     sections.push(`[PREVIOUS CHAPTER CONTEXT (reference ONLY — DO NOT translate, DO NOT backfill omitted subjects)]\n${contextToSend.trim()}`);
+  }
+
+  if (options.chunkTotal > 1) {
+    sections.push(
+      `[PHẦN ${options.chunkIndex}/${options.chunkTotal} CỦA CHƯƠNG]\n` +
+      `Đây là phần ${options.chunkIndex}/${options.chunkTotal} của cùng một chương dài. Chỉ dịch trọn vẹn [NỘI DUNG CHƯƠNG CẦN DỊCH], không dịch lại [PREVIOUS CHAPTER CONTEXT], và giữ thống nhất tên riêng cùng xưng hô với các phần trước.`
+    );
   }
 
   sections.push(`[NỘI DUNG CHƯƠNG CẦN DỊCH]\n${text}`);
@@ -1863,6 +1971,114 @@ async function importBackupJson(file) {
   }
 }
 
+function stripTranslationFences(text) {
+  return String(text || '')
+    .replace(/^```[a-z]*\n?/i, '')
+    .replace(/\n?```$/i, '')
+    .trim();
+}
+
+async function callGeminiWithFailover({ systemPrompt, userPrompt, langLabel, chunkSuffix = '', signal }) {
+  const totalKeys = state.apiKeys.length;
+  const startIdx = ((state.keyIndex % totalKeys) + totalKeys) % totalKeys;
+  let lastError = null;
+
+  for (let attempt = 0; attempt < totalKeys; attempt++) {
+    if (signal.aborted) {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      throw err;
+    }
+
+    const idx = (startIdx + attempt) % totalKeys;
+    const apiKey = state.apiKeys[idx];
+    const keySuffix = totalKeys > 1 ? ` • Key #${idx + 1}/${totalKeys}` : '';
+    setLoading(true, `Gemini đang dịch (${langLabel}${chunkSuffix}${keySuffix})...`);
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${state.model}:generateContent?key=${apiKey}`;
+    const body = {
+      system_instruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      safetySettings: [
+        { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+        { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+        { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+        { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+      ],
+      generationConfig: { temperature: 0, maxOutputTokens: 32768 },
+    };
+
+    let res;
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (fetchErr) {
+      if (fetchErr.name === 'AbortError' || signal.aborted) throw fetchErr;
+      state.keyStatus[apiKey] = 'error';
+      updateKeySlotBadges();
+      lastError = fetchErr;
+      if (attempt < totalKeys - 1) {
+        const nextIdx = (idx + 1) % totalKeys;
+        toast(`Key #${idx + 1} lỗi kết nối, chuyển sang Key #${nextIdx + 1}...`, 'warning', 2500);
+        await new Promise(r => setTimeout(r, 250));
+        continue;
+      }
+      throw fetchErr;
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      const errMsg = err?.error?.message || `HTTP ${res.status}`;
+      if (res.status === 429 || /quota|rate|exhausted/i.test(errMsg)) {
+        state.keyStatus[apiKey] = 'limited';
+      } else {
+        state.keyStatus[apiKey] = 'error';
+      }
+      updateKeySlotBadges();
+      lastError = new Error(errMsg);
+
+      if (attempt < totalKeys - 1 && isRotatableKeyError(res.status, errMsg)) {
+        const nextIdx = (idx + 1) % totalKeys;
+        toast(`Key #${idx + 1} bị lỗi (${res.status}), đổi sang Key #${nextIdx + 1}...`, 'warning', 2500);
+        await new Promise(r => setTimeout(r, 250));
+        continue;
+      }
+      throw lastError;
+    }
+
+    const data = await res.json();
+    const candidate = data?.candidates?.[0];
+    const rawOutput = candidate?.content?.parts?.map(p => p.text).join('') || '';
+
+    if (!rawOutput) {
+      const reason = candidate?.finishReason;
+      throw new Error(reason === 'SAFETY'
+        ? 'Gemini chặn nội dung do vi phạm chính sách an toàn. Hãy thử model khác hoặc URL khác.'
+        : 'Không nhận được bản dịch từ AI. Vui lòng thử lại.');
+    }
+
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      toast('Cảnh báo: Bản dịch có thể bị cắt ngắn do vượt giới hạn token', 'warning', 5000);
+    }
+
+    state.keyStatus[apiKey] = 'ok';
+    state.keyIndex = (state.keyRotation === 'round_robin' && totalKeys > 1)
+      ? (idx + 1) % totalKeys
+      : idx;
+    state.apiKey = state.apiKeys[state.keyIndex] || apiKey;
+    store.set(STORAGE.KEY_INDEX, state.keyIndex);
+    updateKeySlotBadges();
+
+    return { rawOutput, keySuffix };
+  }
+
+  throw lastError || new Error('Tất cả API Key đều không khả dụng.');
+}
+
 // ===== TRANSLATE =====
 async function doTranslate(text) {
   syncKeysFromInputs(true);
@@ -1883,154 +2099,106 @@ async function doTranslate(text) {
   const mem = ensureNovelMemory(novelId, state.bookTitle);
   const chapterKey = getCurrentChapterKey();
 
-  const truncated = text.slice(0, 32000);
-  if (text.length > 32000) toast('Đã cắt bớt nội dung xuống 32.000 ký tự', 'warning');
+  const chunks = splitChapterIntoChunks(text);
+  if (!chunks.length) {
+    toast('Không có nội dung để dịch.', 'warning');
+    return;
+  }
 
-  const userPrompt = buildTranslateUserPrompt(
-    truncated,
-    mem,
-    state.style,
-    state.autoGlossary,
-    chapterKey
-  );
+  if (chunks.length > 1) {
+    toast(`Chương dài (${text.length.toLocaleString()} ký tự) → chia thành ${chunks.length} phần để dịch sát nghĩa hơn.`, 'info', 4000);
+  }
 
-  state.abortCtrl = new AbortController();
-  const totalKeys = state.apiKeys.length;
-  const startIdx = ((state.keyIndex % totalKeys) + totalKeys) % totalKeys;
-  let lastError = null;
+  state.abortCtrl?.abort();
+  const controller = new AbortController();
+  state.abortCtrl = controller;
+  const translatedChunks = [];
+  let lastKeySuffix = '';
 
   try {
-    for (let attempt = 0; attempt < totalKeys; attempt++) {
-      if (state.abortCtrl.signal.aborted) return;
-
-      const idx = (startIdx + attempt) % totalKeys;
-      const apiKey = state.apiKeys[idx];
-      const keySuffix = totalKeys > 1 ? ` • Key #${idx + 1}/${totalKeys}` : '';
-      setLoading(true, `Gemini đang dịch (${langLabel}${keySuffix})...`);
-
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${state.model}:generateContent?key=${apiKey}`;
-      const body = {
-        system_instruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        safetySettings: [
-          { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-          { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-          { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-          { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
-        ],
-        generationConfig: { temperature: 0, maxOutputTokens: 32768 },
-      };
-
-      let res;
-      try {
-        res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: state.abortCtrl.signal,
-        });
-      } catch (fetchErr) {
-        if (fetchErr.name === 'AbortError' || state.abortCtrl.signal.aborted) throw fetchErr;
-        state.keyStatus[apiKey] = 'error';
-        updateKeySlotBadges();
-        lastError = fetchErr;
-        if (attempt < totalKeys - 1) {
-          const nextIdx = (idx + 1) % totalKeys;
-          toast(`Key #${idx + 1} lỗi kết nối, chuyển sang Key #${nextIdx + 1}...`, 'warning', 2500);
-          await new Promise(r => setTimeout(r, 250));
-          continue;
-        }
-        throw fetchErr;
+    for (let i = 0; i < chunks.length; i++) {
+      if (controller.signal.aborted) {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        throw err;
       }
 
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        const errMsg = err?.error?.message || `HTTP ${res.status}`;
-        if (res.status === 429 || /quota|rate|exhausted/i.test(errMsg)) {
-          state.keyStatus[apiKey] = 'limited';
-        } else {
-          state.keyStatus[apiKey] = 'error';
-        }
-        updateKeySlotBadges();
-        lastError = new Error(errMsg);
+      const promptOpts = chunks.length > 1
+        ? {
+            chunkIndex: i + 1,
+            chunkTotal: chunks.length,
+            ...(i > 0 ? { contextOverride: extractTailContext(translatedChunks[i - 1], 600) } : {}),
+          }
+        : {};
 
-        if (attempt < totalKeys - 1 && isRotatableKeyError(res.status, errMsg)) {
-          const nextIdx = (idx + 1) % totalKeys;
-          toast(`Key #${idx + 1} bị lỗi (${res.status}), đổi sang Key #${nextIdx + 1}...`, 'warning', 2500);
-          await new Promise(r => setTimeout(r, 250));
-          continue;
-        }
-        throw lastError;
-      }
+      const userPrompt = buildTranslateUserPrompt(
+        chunks[i],
+        mem,
+        state.style,
+        state.autoGlossary,
+        chapterKey,
+        promptOpts
+      );
 
-      const data = await res.json();
-      const candidate = data?.candidates?.[0];
-      const rawOutput = candidate?.content?.parts?.map(p => p.text).join('') || '';
-
-      if (!rawOutput) {
-        const reason = candidate?.finishReason;
-        throw new Error(reason === 'SAFETY'
-          ? 'Gemini chặn nội dung do vi phạm chính sách an toàn. Hãy thử model khác hoặc URL khác.'
-          : 'Không nhận được bản dịch từ AI. Vui lòng thử lại.');
-      }
-
-      if (candidate?.finishReason === 'MAX_TOKENS') {
-        toast('Cảnh báo: Bản dịch có thể bị cắt ngắn do vượt giới hạn token', 'warning', 5000);
-      }
-
-      // Advance key rotation index on success
-      state.keyStatus[apiKey] = 'ok';
-      state.keyIndex = (state.keyRotation === 'round_robin' && totalKeys > 1)
-        ? (idx + 1) % totalKeys
-        : idx;
-      state.apiKey = state.apiKeys[state.keyIndex] || apiKey;
-      store.set(STORAGE.KEY_INDEX, state.keyIndex);
-      updateKeySlotBadges();
+      const chunkSuffix = chunks.length > 1 ? ` • Phần ${i + 1}/${chunks.length}` : '';
+      const { rawOutput, keySuffix } = await callGeminiWithFailover({
+        systemPrompt,
+        userPrompt,
+        langLabel,
+        chunkSuffix,
+        signal: controller.signal,
+      });
+      lastKeySuffix = keySuffix;
 
       const { translation, updates } = extractTranslationAndGlossary(rawOutput);
-      const displayText = translation || rawOutput;
+      const cleanChunk = stripTranslationFences(translation || rawOutput);
+      translatedChunks.push(cleanChunk);
 
-      // Update character memory & sliding context
       if (state.autoGlossary && updates.length > 0) {
         mergeGlossaryUpdates(mem, updates);
+        saveNovelMemories();
+        updateGlossaryBadge();
       }
-      if (chapterKey && chapterKey !== mem.lastTranslatedChapterKey) {
-        mem.prevContext = mem.latestContext || '';
-        mem.prevChapterKey = mem.lastTranslatedChapterKey || '';
-      }
-      const cleanForContext = displayText
-        .replace(/^```[a-z]*\n?/i, '')
-        .replace(/\n?```$/i, '')
-        .trim();
-      mem.latestContext = extractTailContext(cleanForContext);
-      mem.lastTranslatedChapterKey = chapterKey;
-      mem.lastChapterLabel = state.chapterLabel || '';
-      if (state.currentUrl && state.currentUrl !== DEFAULT_URL && !state.currentUrl.startsWith('offline://')) {
-        mem.lastUrl = state.currentUrl;
-      }
-      mem.updatedAt = Date.now();
-      saveNovelMemories();
-      updateGlossaryBadge();
 
-      state.translatedText = displayText;
-      showTranslation(displayText, lang, { scrollRatio: 0 });
-      saveOnlineSession(0);
-      toast(`✅ Dịch xong (${langLabel}${keySuffix})!`, 'success');
-      return;
+      if (i < chunks.length - 1) {
+        await new Promise(r => setTimeout(r, 250));
+      }
     }
 
-    throw lastError || new Error('Tất cả API Key đều không khả dụng.');
+    if (controller.signal.aborted) return;
 
+    const combinedTranslation = translatedChunks.filter(Boolean).join('\n\n');
+    if (chapterKey && chapterKey !== mem.lastTranslatedChapterKey) {
+      mem.prevContext = mem.latestContext || '';
+      mem.prevChapterKey = mem.lastTranslatedChapterKey || '';
+    }
+    mem.latestContext = extractTailContext(combinedTranslation);
+    mem.lastTranslatedChapterKey = chapterKey;
+    mem.lastChapterLabel = state.chapterLabel || '';
+    if (state.currentUrl && state.currentUrl !== DEFAULT_URL && !state.currentUrl.startsWith('offline://')) {
+      mem.lastUrl = state.currentUrl;
+    }
+    mem.updatedAt = Date.now();
+    saveNovelMemories();
+    updateGlossaryBadge();
+
+    state.translatedText = combinedTranslation;
+    showTranslation(combinedTranslation, lang, { scrollRatio: 0 });
+    saveOnlineSession(0);
+    const partInfo = chunks.length > 1 ? ` • ${chunks.length} phần` : '';
+    toast(`✅ Dịch xong (${langLabel}${partInfo}${lastKeySuffix})!`, 'success');
   } catch (e) {
-    setLoading(false);
-    if (e.name === 'AbortError') {
+    if (state.abortCtrl && state.abortCtrl !== controller) return;
+    if (state.abortCtrl === controller) setLoading(false);
+    if (e.name === 'AbortError' || controller.signal.aborted) {
       toast('Đã hủy dịch', 'info');
     } else {
-      toast(`Lỗi: ${e.message}`, 'error', 6000);
-      showError('Lỗi dịch AI', `Gemini không thể dịch nội dung này. Vui lòng kiểm tra lại API Key hoặc thử model khác.\nChi tiết: ${e.message}`, state.currentUrl);
+      const failedPart = chunks.length > 1 ? ` (lỗi ở phần ${translatedChunks.length + 1}/${chunks.length})` : '';
+      toast(`Lỗi${failedPart}: ${e.message}`, 'error', 6000);
+      showError('Lỗi dịch AI', `Gemini không thể dịch nội dung này${failedPart}. Vui lòng kiểm tra lại API Key hoặc thử model khác.\nChi tiết: ${e.message}`, state.currentUrl);
     }
   } finally {
-    setLoading(false);
+    if (state.abortCtrl === controller) setLoading(false);
   }
 }
 
