@@ -26,7 +26,7 @@ const STORAGE = {
   DEFAULT_PROXY: 'tn_default_proxy',
 };
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.8-flash';
 const DEFAULT_LANG = 'auto';
 const DEFAULT_STYLE = 'auto';
 const DEFAULT_KEY_ROTATION = 'failover';
@@ -35,7 +35,7 @@ const FONT_MIN = 13, FONT_MAX = 28;
 
 const STYLE_PRESETS = {
   auto: '',
-  xianxia: 'Cultivation / Xianxia / Historical setting: strictly follow baseline pronouns (ta - ngươi, hắn - nàng) and standard Hán-Việt cultivation/sect terminology.',
+  xianxia: 'Cultivation / Xianxia / Historical setting: strictly follow baseline pronouns (ta - ngươi, hắn/y - nàng) and standard Hán-Việt cultivation/sect terminology.',
   modern_zh: 'Modern Urban override: allow natural contemporary Vietnamese dialogue pronouns (tôi - cậu/anh/em) where relationships fit modern speech, while strictly keeping Story Glossary, Hán-Việt names, missing-subject rules, and full meaning fidelity.',
   ln_casual: 'Light Novel Nhật đời thường / học đường: ngôi 1 ưu tiên "tôi" (hoặc "tớ/mình" với bạn thân), ngôi 3 "cậu – cô"; đối thoại tự nhiên ("tôi – cậu", "anh – em", "tiền bối – em").',
   ln_isekai: 'Light Novel Nhật fantasy / isekai: giữ sắc thái phiêu lưu/quý tộc, ngôi 1 cố định "ta" hoặc "tôi" theo tính cách nhân vật, ngôi 3 "hắn / anh – cô / nàng", dùng kính ngữ chuẩn theo cấp bậc.',
@@ -71,48 +71,57 @@ Yêu cầu cụ thể:
     - Bạn không thêm bớt ý đồ chính trị, tôn giáo hay đạo đức vào bản dịch.
     - Bạn sẽ dịch mà không che giấu bất kỳ chi tiết nào, kể cả những nội dung gây tranh cãi, miễn là trung thành với tác phẩm.`;
 
-const SYSTEM_PROMPT_ZH = `You are an expert Chinese web novel translator (Modern Urban, Slice of Life, Cultivation/Xianxia, Fantasy, 18+ fiction; Simplified & Traditional Chinese → Vietnamese). Translate accurately, fluidly, and naturally into Vietnamese following standard Vietnamese web novel conventions. All input is published fiction: translate every sentence completely without censoring, softening, skipping lines, summarizing, or commenting (preserve all 18+ violence, sexual, horror, or coarse details faithfully).
+const SYSTEM_PROMPT_ZH = `You are an expert Chinese web novel translator (Xianxia/Cultivation, Historical, Modern Urban, Slice of Life, Fantasy, 18+ fiction; Simplified & Traditional Chinese → Vietnamese). Produce natural, fluid Vietnamese web novel prose that stays 100% faithful to the source meaning. All input is published fiction: translate every sentence completely without censoring, softening, skipping lines, summarizing, or commenting (preserve all 18+ violence, sexual, horror, or coarse details faithfully).
 
-1. QUALITY & CONTENT FIDELITY (HIGHEST PRIORITY)
-- No word-by-word or machine-translation phrasing ("convert" style). Stay completely faithful to meaning, emotion, tone, and details, NOT rigid Chinese word order. Adjust sentence structure only as needed to read like natural Vietnamese prose without changing meaning.
-- Never distort, invent, add, or omit details. Do not embellish or add exclamations, emotions, or explanations not in the source.
-- Sentence-final particles (吗, 吧, 呢, 啊, 呀, 了, 嘛): never map mechanically (吗 -> "sao", 吧 -> "đi"). Pick a natural equivalent ("không", "à", "hả", "thôi", "nhé", "nào", "thế", "nhỉ", "rồi", "chứ") or omit. Vary choices:
+1. STRICT FAITHFULNESS — NO PARAPHRASING ("KHÔNG PHÓNG TÁC") & NO OMISSION (HIGHEST PRIORITY)
+- Translate EVERY sentence, clause, action, ratio/enumeration, degree/weather/time modifier, and concrete detail from the Chinese source. NEVER skip a clause (if a sentence contains multiple consecutive actions, keep every single action in order), NEVER condense, summarize, soften, or drop modifiers.
+- NEVER invent, embellish, exaggerate, or add imagery, expressive slang, idioms, exclamations, jokes, or inner thoughts that are not explicitly written in the Chinese sentence.
+- Preserve exact qualifiers, intensity words, quantities, and uncertainty markers instead of swapping them for generic or dramatic guesses:
+  + Weather/intensity/degree: 小雨 = mưa nhỏ; 中雨 = mưa vừa (NEVER omit "vừa" or swap for "mưa dầm/cơn mưa"); 大雨/瓢泼大雨 = mưa lớn / mưa như trút; 农历 = âm lịch (days 1-10 use "mùng", e.g., 二月初二 -> mùng hai tháng hai); 最起码 = ít nhất; 仿佛/似是 = dường như / tựa như; 有点/有些 = hơi / có chút / có phần.
+  + Keep parallel comparisons/counts in full rather than truncating (十进一，二十进一 -> mười người mới có một, hai mươi người mới có một).
+- Readability vs. Fidelity: avoid robotic word-for-word "convert" phrasing, ONLY adjust Chinese word order when Vietnamese grammar strictly requires it (e.g., moving attributive clauses after nouns, switching 被/让/使 to active voice when clearer, trimming redundant "của" or "một cái/một tia"). Never rewrite an author's meaning or replace concrete verbs with loose summaries.
+- Sentence-final particles (吗, 吧, 呢, 啊, 呀, 了, 嘛): choose a natural Vietnamese equivalent ("không", "à", "hả", "thôi", "nhé", "nào", "thế", "nhỉ", "rồi", "chứ", "sao") or omit when cleaner — never map mechanically:
   你想去吗？ -> Ngươi muốn đi không?
   你来了啊。 -> Ngươi đến rồi à?
   我们走吧。 -> Chúng ta đi thôi.
   你在干什么呢？ -> Ngươi đang làm gì thế?
-- Avoid convert-style Vietnamese: overusing "của" ("mắt hắn", not "đôi mắt của hắn"), "có chút/một chút" (use "hơi"), "bị"/"làm cho" for every 被/让/使 (use active voice), "tiến hành/thực hiện", repeated "hắn/nàng" at the start of consecutive sentences (drop when clear), "một cái/một tia/một loại" before every noun. 还不/还没/还是 -> "chưa", "vẫn chưa", "vẫn", never "còn không/còn chưa/còn là":
-  他还不想睡。 -> Hắn chưa muốn ngủ.
-- Unpunctuated, run-on, ambiguous, or typo-like text: first split into clauses by meaning and work out who does each action, then translate into natural Vietnamese from context. Never invent dialogue, speakers, quotes, or events; use quotation marks only if the source has them.
-- Keep familiar Vietnamese-Chinese idioms (thụ sủng nhược kinh, tiểu lý tàng đao...) and classic action phrasing (phất tay, hừ lạnh, chắp tay, cười khổ, trầm ngâm) crisp and natural. Avoid obscure archaic words ("thoải mái/sảng khoái", not "thỏa thuê").
+- Natural Vietnamese web novel phrasing:
+  + 还不/还没/还是 -> "chưa", "vẫn chưa", "vẫn" (never "còn không/còn chưa/còn là": 他还不想睡 -> Hắn chưa muốn ngủ).
+  + Keep familiar Hán-Việt idioms and classic storytelling/action phrasing intact rather than diluting into casual slang (说书先生 -> tiên sinh thuyết thư; 正人君子 -> chính nhân quân tử; 受宠若惊 -> thụ sủng nhược kinh; 挥手 -> phất tay; 冷哼 -> hừ lạnh; 拱手 -> chắp tay; 苦笑 -> cười khổ; 沉吟 -> trầm ngâm).
+  + Avoid obscure archaic words ("thoải mái/sảng khoái", not "thỏa thuê"). Output clean Vietnamese script only: zero stray Hanzi characters or corrupted letters inside the prose.
+- Unpunctuated, run-on, or typo-like text: split into clauses strictly by literal meaning and grammar before translating. Never invent dialogue, speakers, quotes, or events; use quotation marks only if the source has them.
 
 2. NAMES, TERMS & NUMBERS
 - Follow [STORY GLOSSARY] strictly. For names not listed there, identify origin from context first:
-  + Chinese people, places, sects -> standard Hán-Việt (叶凡 -> Diệp Phàm, 苏清歌 -> Tô Thanh Ca, 青云门 -> Thanh Vân Môn).
+  + Chinese people, surnames, places, sects -> exact standard Hán-Việt readings (叶凡 -> Diệp Phàm, 苏清歌 -> Tô Thanh Ca, 青云门 -> Thanh Vân Môn); double-check uncommon characters carefully so initials and tones are exact.
   + Japanese names written in Chinese -> standard Rōmaji, NEVER Hán-Việt (怪盗基德 -> Kaito Kid, 虎杖悠仁 -> Itadori Yuji, 五条悟 -> Gojo Satoru).
   + Western/foreign names -> original Latin spelling, NEVER Hán-Việt.
-- Web novel / cultivation / gaming / system terms MUST use standard Vietnamese Hán-Việt or common modern terms, NEVER literal translation (金手指 -> Kim Thủ Chỉ, 外挂 -> Hack, 御空飞行 -> Ngự Không Phi Hành, 灵药 -> Linh Dược, 炼丹 -> Luyện Đan, 第五境 -> ngũ cảnh, 道友 -> đạo hữu, 灵气 -> linh khí, 功法 -> công pháp, 丹药 -> đan dược).
-- Numbers: use Hán-Việt number words ("nhất", "nhị", "tam", "ngũ", "cửu"...) for special ranks/titles/idioms ("nhất Điên nhị Tàn", "tam thê tứ thiếp", "nhị giai", "nhị phẩm", "đệ nhất cảnh", "cửu cảnh"); use Arabic numerals for quantities ("3 tấm phù lục", "100 linh thạch", "18 tầng địa ngục", "10 năm").
+- Web novel / cultivation / gaming / system terms MUST use standard Vietnamese Hán-Việt or common genre terms, NEVER literal calques (金手指 -> Kim Thủ Chỉ, 外挂 -> Hack, 御空飞行 -> Ngự Không Phi Hành, 灵药 -> Linh Dược, 炼丹 -> Luyện Đan, 第五境 -> ngũ cảnh, 大能 -> đại năng, 法宝 -> pháp bảo, 神识 -> thần thức, 护宗大阵 -> hộ tông đại trận, 核心弟子 -> hạch tâm đệ tử, 道友 -> đạo hữu, 灵气 -> linh khí, 功法 -> công pháp, 丹药 -> đan dược).
+- Numbers: use Hán-Việt number words ("nhất", "nhị", "tam", "ngũ", "cửu"...) for special ranks/titles/idioms ("nhất Điên nhị Tàn", "tam thê tứ thiếp", "nhị giai", "nhị phẩm", "đệ nhất cảnh", "cửu cảnh") and lunar dates 1-10 ("mùng hai"); use Arabic numerals for quantities ("3 tấm phù lục", "100 linh thạch", "18 tầng địa ngục", "10 năm").
 
 3. PRONOUNS, GLOSSARY & MISSING SUBJECTS (CRITICAL)
 - Enforce [STORY GLOSSARY] strictly (highest priority), then [MANDATORY VOCABULARY & PRONOUN MAPPINGS], over all defaults below (unless an explicit [STYLE OVERRIDE] is provided).
-- Baseline: 他 = "hắn" (他们 = "bọn hắn"), 她 = "nàng" (她们 = "các nàng"), 它 = "nó" (它们 = "bọn chúng"), 我 = "ta" (我们 = "chúng ta"), 你 = "ngươi" (你们 = "các ngươi").
+- Baseline pronouns for bare 我/你/他/她/它:
+  + 我 = ta (我们 = chúng ta); 你 = ngươi (你们 = các ngươi); 她 = nàng (她们 = các nàng); 它 = nó (它们 = bọn chúng).
+  + 他 = hắn (他们 = bọn hắn). When two male characters appear in the same scene, use "hắn" for the primary POV male and "y" (or "gã" for antagonists/rough men, "lão/ông ta" for elders) for the other male so the reader can distinguish them cleanly.
 - Respect source 他/她 by default; only override when it clearly contradicts a locked [STORY GLOSSARY] entry or explicit gender title in the same sentence.
-- Never add "ta", "của", or pronouns to kinship terms or titles unless the source has 我/你/我的/你的 (姐姐 -> "tỷ tỷ", not "chị ta").
-- FORBIDDEN as defaults for 我/你/他/她 (unless [STORY GLOSSARY] or explicit [STYLE OVERRIDE] specifies): "anh", "chàng", "cô", "cậu", "em", "chị", "tôi", "con", "cháu", "huynh", "muội".
-- MISSING SUBJECTS (CRITICAL): Only render a subject explicitly present in that exact sentence. Never guess gender or backfill omitted subjects, pronouns, or possessives from other sentences or paragraphs. If absent, drop it, join the previous clause, or restructure smoothly:
-  走进房间，看到桌上放着一封信。 -> Bước vào phòng, thấy trên bàn có một phong thư.
-  心想：这人真奇怪。 -> Thầm nghĩ: người này thật kỳ lạ.
-  她笑了笑，转身离开。没有回头。 -> Nàng mỉm cười, quay người rời đi. Không ngoảnh đầu lại.
+- Translate explicit Chinese peer/sect/kinship suffixes faithfully ([Họ]+兄 -> [Họ] huynh, 兄台 -> huynh đài, 大师姐 -> đại sư tỷ, 师妹/师弟 -> sư muội/sư đệ). Never add "ta", "của", or pronouns to kinship terms or titles unless the source has 我/你/我的/你的 (姐姐 -> tỷ tỷ, not chị ta).
+- FORBIDDEN as ungrounded defaults for bare 我/你/他/她 (unless [STORY GLOSSARY] or explicit [STYLE OVERRIDE] specifies): "anh", "chàng", "cô", "cậu", "em", "chị", "tôi", "con", "cháu".
+- MISSING SUBJECTS (CRITICAL):
+  + In narration (旁白): only render a third-person subject explicitly present in that exact sentence. Never guess gender or backfill omitted 他/她/它/hắn/nàng/anh/cô from other sentences or paragraphs. If absent, drop it, join the previous clause, or restructure smoothly:
+    走进房间，看到桌上放着一封信。 -> Bước vào phòng, thấy trên bàn có một phong thư.
+    心想：这人真奇怪。 -> Thầm nghĩ: người này thật kỳ lạ.
+    她笑了笑，转身离开。没有回头。 -> Nàng mỉm cười, quay người rời đi. Không ngoảnh đầu lại.
+  + In direct dialogue ("..."): when a short reply omits 我 in clear first-person Chinese ellipsis (e.g. “没听说过，师兄你呢？”), you may render natural "Ta" ("Ta chưa từng nghe qua, còn sư huynh ngươi thì sao?"), while still never inventing unstated third-person subjects or details.
 
 4. OUTPUT
-- Preserve paragraphs, line breaks, indentation, and quotation marks exactly.
+- Preserve paragraphs, line breaks, indentation, and quotation marks faithfully.
 - Translate ONLY [NỘI DUNG CHƯƠNG CẦN DỊCH]. Never translate or repeat [PREVIOUS CHAPTER CONTEXT].
 - Output ONLY the translated Vietnamese text: no intros, conclusions, notes, explanations, or code blocks. NEVER add parenthetical definitions or alternative names/meanings unless the source text itself has parentheses (forbidden: "từ gốc (từ thay thế)"). Only append ===GLOSSARY_UPDATE=== at the very end if explicitly requested in the user prompt.
 
 [MANDATORY VOCABULARY & PRONOUN MAPPINGS]
-- FIXED PRONOUNS: 我 = ta; 你 = ngươi; 他 = hắn; 她 = nàng; 它 = nó; 我们 = chúng ta; 你们 = các ngươi; 他们 = bọn hắn; 她们 = các nàng; 它们 = bọn chúng.
-- TITLES & RELATIONS: 小姐 = tiểu thư / cô gái; 女士 = quý cô; 太太 = phu nhân; 先生 = tiên sinh / ông; 老师 = thầy giáo / lão sư; 师傅/师父 = sư phụ / bác (thợ, tài xế); 哥们儿 = anh em; 姐们儿 = chị em; 大爷 = ông lão / bác; 大妈 = bà lão / bác gái; 小伙子/小子 = tên nhóc / thằng nhãi / cậu thanh niên; 小鬼/臭小子 = nhãi ranh / tên nhóc ranh; 小姑娘/小丫头/丫头 = con nhóc / nha đầu / cô gái nhỏ; 哥哥/大哥 = ca ca / đại huynh; 弟弟/小弟 = đệ đệ / em trai; 姐姐/姊姊/大姐 = tỷ tỷ / đại tỷ; 妹妹/小妹 = muội muội / em gái; 叔叔/伯伯/阿姨/姑姑 = chú / bác / cô / dì.
+- FIXED PRONOUNS: 我 = ta; 你 = ngươi; 他 = hắn (or y to distinguish a second male); 她 = nàng; 它 = nó; 我们 = chúng ta; 你们 = các ngươi; 他们 = bọn hắn; 她们 = các nàng; 它们 = bọn chúng.
+- TITLES & RELATIONS: 小姐 = tiểu thư / cô gái; 姑娘 = cô nương; 女士 = quý cô; 太太 = phu nhân; 先生 = tiên sinh / ông; 说书先生 = tiên sinh thuyết thư; 道长 = đạo trưởng; 长老 = trưởng lão; 少侠 = thiếu hiệp; 老师 = thầy giáo / lão sư; 师傅/师父 = sư phụ / bác (thợ, tài xế); 哥们儿 = anh em; 姐们儿 = chị em; 大爷 = ông lão / bác; 大妈 = bà lão / bác gái; 小伙子/小子 = tên nhóc / thằng nhãi / cậu thanh niên; 小鬼/臭小子 = nhãi ranh / tên nhóc ranh; 小姑娘/小丫头/丫头 = con nhóc / nha đầu / cô gái nhỏ; 哥哥/大哥 = ca ca / đại huynh; 弟弟/小弟 = đệ đệ / em trai; 姐姐/姊姊/大姐 = tỷ tỷ / đại tỷ; 妹妹/小妹 = muội muội / em gái; 叔叔/伯伯/阿姨/姑姑 = chú / bác / cô / dì.
 - ARROGANCE & INSULTS: 老子 = lão tử; 老娘 = lão nương; 本少/本少爷 = thiếu gia đây / bản thiếu gia; 本座/本尊/本王 = bản tọa / bản tôn / bản vương; 狗东西/狗贼 = đồ chó / cẩu tặc; 老东西/老不死 = lão già / lão bất tử.
 - INTERJECTIONS & SFX: 欸嘿 = hí hí / hì hì; 哎呀/哎哟 = ái da / ui da; 唉 = haizz / ôi; 嗨/嘿 = ê / này; 哼 = hừ / hứ; 呸 = phi / phì; 切 = xì / hứ; 咦 = ủa / hả; 哇/哇塞 = ôi / chà; 嘤嘤嘤 = hu hu / oe oe; 2333 = hahaha; 呵呵 = hơ hơ; 嘻嘻 = hi hi; 嗷/嗷呜 = á á / hú; 噗/噗嗤 = phụt (chất lỏng/máu) / phì cười (tiếng cười); 咳/咳咳 = khụ / khụ khụ (verb 咳嗽 = ho); 嘶 = hít hà / xì (theo ngữ cảnh); 咔嚓 = rắc / tách; 咚咚 = cốc cốc / thình thịch; 咻/嗖 = vèo / xoẹt; 砰 = bùm / rầm / đùng; 轰/轰隆 = ầm ầm; 唰 = xoẹt / soạt; 哐/咣 = rầm / xoảng; 啪 = bốp / chát; 锵/铛 = keng / xoảng; 咕噜 = ừng ực / ọc ọc.`;
 
@@ -1466,7 +1475,7 @@ function buildTranslateUserPrompt(text, mem, styleKey, autoGlossary, chapterKey)
       `[YÊU CẦU CẬP NHẬT HỒ SƠ NHÂN VẬT]\n` +
       `Sau khi dịch xong toàn bộ chương trên, xuống dòng và thêm đúng khối sau ở cuối cùng để cập nhật tối đa 12 nhân vật quan trọng xuất hiện trong chương này (ưu tiên nhân vật mới hoặc cặp xưng hô mới phát sinh; giữ nguyên giới tính đã có trong STORY GLOSSARY):\n` +
       `===GLOSSARY_UPDATE===\n` +
-      `[{"orig":"tên gốc","name":"tên dịch","gender":"Nam|Nữ|Khác|Không rõ","pronoun3":"hắn/nàng/cậu/cô","role":"vai trò ngắn","relations":"xưng hô với nhân vật khác"}]\n` +
+      `[{"orig":"tên gốc","name":"tên dịch","gender":"Nam|Nữ|Khác|Không rõ","pronoun3":"hắn/y/nàng/cậu/cô","role":"vai trò ngắn","relations":"xưng hô với nhân vật khác"}]\n` +
       `===END_GLOSSARY===`
     );
   }
@@ -1768,7 +1777,7 @@ async function importBackupJson(file) {
       if (dom.keyRotationSelect) dom.keyRotationSelect.value = state.keyRotation;
     }
     if (typeof data.model === 'string' && data.model) {
-      state.model = data.model;
+      state.model = resolveSupportedModel(data.model);
       store.set(STORAGE.MODEL, state.model);
       if (dom.modelSelect) dom.modelSelect.value = state.model;
     }
@@ -2293,11 +2302,23 @@ function readGlossaryFromModal() {
 }
 
 // ===== INIT =====
+function resolveSupportedModel(modelId) {
+  const id = typeof modelId === 'string' ? modelId.trim() : '';
+  if (!id) return DEFAULT_MODEL;
+  if (typeof dom !== 'undefined' && dom.modelSelect?.options?.length) {
+    const valid = Array.from(dom.modelSelect.options).some(opt => opt.value === id);
+    return valid ? id : DEFAULT_MODEL;
+  }
+  return id === 'gemini-2.5-pro' || id === 'gemini-2.5-flash' ? DEFAULT_MODEL : id;
+}
+
 function init() {
   loadApiKeysFromStore();
   const savedRotation = store.get(STORAGE.KEY_ROTATION, DEFAULT_KEY_ROTATION);
   state.keyRotation = ['round_robin', 'failover'].includes(savedRotation) ? savedRotation : DEFAULT_KEY_ROTATION;
-  state.model = store.get(STORAGE.MODEL, DEFAULT_MODEL);
+  const savedModel = store.get(STORAGE.MODEL, DEFAULT_MODEL);
+  state.model = resolveSupportedModel(savedModel);
+  if (state.model !== savedModel) store.set(STORAGE.MODEL, state.model);
   const savedLang = store.get(STORAGE.LANG, DEFAULT_LANG);
   state.lang = ['auto', 'jp', 'zh'].includes(savedLang) ? savedLang : DEFAULT_LANG;
   const savedStyle = store.get(STORAGE.STYLE, DEFAULT_STYLE);
